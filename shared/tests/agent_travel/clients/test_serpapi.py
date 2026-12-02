@@ -281,3 +281,29 @@ class TestSearchHotels:
                 query="Lisbon", check_in=date(2026, 5, 10), check_out=date(2026, 5, 14)
             )
         assert results == ()
+
+
+class TestSearchBudget:
+    @respx.mock
+    async def test_searches_past_the_budget_are_refused_without_a_request(self) -> None:
+        from datetime import date as _date
+
+        from agents_travel.clients.serpapi import SearchBudgetExceeded
+
+        route = respx.get(_SEARCH_URL).mock(
+            return_value=httpx.Response(200, json={"properties": []})
+        )
+        async with SerpAPIClient("k", max_searches=2) as client:
+            for _ in range(2):
+                await client.search_hotels(
+                    query="Lisbon", check_in=_date(2026, 5, 10), check_out=_date(2026, 5, 12)
+                )
+            with pytest.raises(SearchBudgetExceeded, match="2 searches"):
+                await client.search_hotels(
+                    query="Lisbon", check_in=_date(2026, 5, 10), check_out=_date(2026, 5, 12)
+                )
+        assert route.call_count == 2
+
+    def test_budget_must_be_positive(self) -> None:
+        with pytest.raises(ValueError, match="max_searches"):
+            SerpAPIClient("k", max_searches=0)

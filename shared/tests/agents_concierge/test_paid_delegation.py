@@ -30,7 +30,8 @@ from economy.client import LedgerClient
 from economy.payee import Payee
 from economy.payer import Payer
 from economy.policy import SpendPolicy
-from economy.pricing import TRAVEL_PRICE_SHEET, PricingPolicy
+from _helpers.price_sheets import TRAVEL_PRICE_SHEET
+from economy.pricing import PricingPolicy
 from economy.service import Credentials, create_app
 from shared.a2a_client import AgentDiscovery
 from shared.agent_events import AgentEvent, AgentEventQueue

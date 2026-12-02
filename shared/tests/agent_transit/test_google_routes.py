@@ -13,7 +13,9 @@ from agents_transit.clients.google_routes import (
     _ROUTES_URL,
     GoogleRoutesClient,
     RouteResult,
+    RouteBudgetExceeded,
     RoutesAPIError,
+    RoutesQuotaError,
 )
 
 
@@ -162,3 +164,55 @@ class TestComputeRoutes:
         async with GoogleRoutesClient("k") as client:
             with pytest.raises(RoutesAPIError, match="unexpected 'routes'"):
                 await client.compute_routes("A", "B", travel_mode="WALK")
+
+
+# ---------- protecting the provider quota ----------
+
+class TestQuotaProtection:
+    @respx.mock
+    async def test_quota_error_is_distinct_and_tells_the_agent_to_stop(self) -> None:
+        respx.post(_ROUTES_URL).mock(
+            return_value=httpx.Response(429, json={"error": {"message": "Quota exceeded"}})
+        )
+        async with GoogleRoutesClient("key") as client:
+            with pytest.raises(RoutesQuotaError, match="Do not retry") as excinfo:
+                await client.compute_routes("A", "B", travel_mode="WALK")
+        assert excinfo.value.status_code == 429
+        assert isinstance(excinfo.value, RoutesAPIError)
+
+    @respx.mock
+    async def test_request_budget_stops_further_lookups(self) -> None:
+        route = respx.post(_ROUTES_URL).mock(
+            return_value=httpx.Response(200, json=_response(_route()))
+        )
+        async with GoogleRoutesClient("key", max_requests=2) as client:
+            await client.compute_routes("A", "B", travel_mode="WALK")
+            await client.compute_routes("A", "C", travel_mode="WALK")
+            with pytest.raises(RouteBudgetExceeded, match="2 requests"):
+                await client.compute_routes("A", "D", travel_mode="WALK")
+        assert route.call_count == 2
+
+    @respx.mock
+    async def test_repeated_lookup_is_served_from_memory_and_costs_no_budget(self) -> None:
+        route = respx.post(_ROUTES_URL).mock(
+            return_value=httpx.Response(200, json=_response(_route()))
+        )
+        async with GoogleRoutesClient("key", max_requests=1) as client:
+            first = await client.compute_routes("Tate Modern", "Big Ben", travel_mode="WALK")
+            again = await client.compute_routes(" tate modern ", "BIG BEN", travel_mode="WALK")
+        assert again == first
+        assert route.call_count == 1
+
+    @respx.mock
+    async def test_different_mode_is_a_separate_lookup(self) -> None:
+        route = respx.post(_ROUTES_URL).mock(
+            return_value=httpx.Response(200, json=_response(_route()))
+        )
+        async with GoogleRoutesClient("key") as client:
+            await client.compute_routes("A", "B", travel_mode="WALK")
+            await client.compute_routes("A", "B", travel_mode="TRANSIT")
+        assert route.call_count == 2
+
+    def test_budget_must_be_positive(self) -> None:
+        with pytest.raises(ValueError, match="max_requests"):
+            GoogleRoutesClient("key", max_requests=0)

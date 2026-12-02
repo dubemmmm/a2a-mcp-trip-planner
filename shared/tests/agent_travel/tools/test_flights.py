@@ -7,7 +7,6 @@ from decimal import Decimal
 from typing import Any
 
 import httpx
-import pytest
 import respx
 
 from agents_travel.clients.serpapi import _SEARCH_URL, SerpAPIClient

@@ -18,6 +18,7 @@ would couple every agent to a single retry policy.
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from collections import Counter
 from collections.abc import Mapping
@@ -25,7 +26,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import structlog
-from agents import Agent, RunResult, RunResultStreaming, Runner
+from agents import Agent, RunHooks, RunResult, RunResultStreaming, Runner
 from agents.items import ToolCallItem, ToolCallOutputItem
 
 from .agent_events import AgentEventQueue, emit_agent_event
@@ -50,6 +51,33 @@ class AgentTaskError(RuntimeError):
 
 class AgentTaskTimeout(AgentTaskError):
     """Raised when a run exceeds its time budget."""
+
+
+class AgentTokenBudgetExceeded(AgentTaskError):
+    """Raised when a run uses more model tokens than it was allowed."""
+
+
+class _TokenBudgetStop(Exception):
+    """Internal: raised from the run hook to abort the SDK run."""
+
+
+class _TokenBudgetHooks(RunHooks[Any]):
+    """Stops a run once its model responses add up past the budget.
+
+    Checked after each model response, so a run can overshoot by at most one
+    response. The point is to end a runaway tool loop, not to meter exactly.
+    """
+
+    def __init__(self, max_total_tokens: int) -> None:
+        self.max_total_tokens = max_total_tokens
+        self.used = 0
+
+    async def on_llm_end(self, context: Any, agent: Any, response: Any) -> None:
+        usage = getattr(response, "usage", None)
+        self.used += int(getattr(usage, "input_tokens", 0) or 0)
+        self.used += int(getattr(usage, "output_tokens", 0) or 0)
+        if self.used > self.max_total_tokens:
+            raise _TokenBudgetStop
 
 
 @dataclass(frozen=True)
@@ -89,18 +117,59 @@ class AgentTaskOutcome:
     usage: RunUsage = field(default_factory=RunUsage)
 
 
+# How the Agents SDK starts the text it hands the model when a tool raises.
+_TOOL_FAILURE_PREFIX = "An error occurred while running the tool"
+
+
+def _tool_failed(output: object) -> bool:
+    """Whether a tool call's output is an error rather than a result.
+
+    Two shapes reach here. A tool that raised inside the SDK comes back as
+    the SDK's failure sentence. An MCP tool that failed comes back as its
+    error message in a text block; every MCP tool in this project answers
+    with JSON, so a text block that is not JSON is an error message.
+    """
+    if isinstance(output, Mapping) and output.get("type") == "text":
+        text = str(output.get("text", "")).strip()
+        if text.startswith(_TOOL_FAILURE_PREFIX):
+            return True
+        try:
+            json.loads(text)
+        except ValueError:
+            return True
+        return False
+    return str(output).lstrip().startswith(_TOOL_FAILURE_PREFIX)
+
+
+def _call_id(raw_item: object) -> str | None:
+    if isinstance(raw_item, Mapping):
+        value = raw_item.get("call_id")
+    else:
+        value = getattr(raw_item, "call_id", None)
+    return value if isinstance(value, str) else None
+
+
 def usage_of(result: object) -> RunUsage:
-    """Read token usage and tool calls off an SDK run result.
+    """Read token usage and successful tool calls off an SDK run result.
 
     Tolerates results without usage (test doubles, partial results) by
     reporting zero rather than failing the run it describes.
     """
     wrapper = getattr(result, "context_wrapper", None)
     sdk_usage = getattr(wrapper, "usage", None)
+    items = list(getattr(result, "new_items", ()))
+    # A lookup that failed is not billed by its provider, so it is not
+    # counted: the meter prices tool calls as external requests.
+    failed = {
+        _call_id(item.raw_item)
+        for item in items
+        if isinstance(item, ToolCallOutputItem) and _tool_failed(item.output)
+    }
+    failed.discard(None)
     tools: Counter[str] = Counter(
         item.tool_name or "tool"
-        for item in getattr(result, "new_items", ())
-        if isinstance(item, ToolCallItem)
+        for item in items
+        if isinstance(item, ToolCallItem) and _call_id(item.raw_item) not in failed
     )
     return RunUsage(
         requests=int(getattr(sdk_usage, "requests", 0) or 0),
@@ -118,6 +187,7 @@ async def run_agent_task(
     max_turns: int = 10,
     logger: structlog.stdlib.BoundLogger | None = None,
     event_queue: AgentEventQueue | None = None,
+    max_total_tokens: int | None = None,
 ) -> AgentTaskOutcome:
     """Run `agent` against `task_input` with logging, timeout, and error normalization.
 
@@ -130,12 +200,15 @@ async def run_agent_task(
         event_queue: Optional in-process queue for live execution events. When
             supplied, the SDK streaming runner is used so tool calls and tool
             outputs can be observed as they happen.
+        max_total_tokens: Stop the run once its model responses have used
+            more than this many tokens (input + output). None for no cap.
 
     Returns:
         AgentTaskOutcome containing the SDK's RunResult and duration.
 
     Raises:
         AgentTaskTimeout: If the run exceeds `timeout_seconds`.
+        AgentTokenBudgetExceeded: If the run exceeds `max_total_tokens`.
         AgentTaskError: For any other SDK or tool-layer failure.
         ValueError: For invalid arguments.
     """
@@ -143,6 +216,12 @@ async def run_agent_task(
         raise ValueError("timeout_seconds must be positive")
     if max_turns < 1:
         raise ValueError("max_turns must be >= 1")
+    if max_total_tokens is not None and max_total_tokens < 1:
+        raise ValueError("max_total_tokens must be >= 1")
+    # Only pass `hooks` when there is a budget, so an uncapped run calls the
+    # SDK exactly as before.
+    budget = _TokenBudgetHooks(max_total_tokens) if max_total_tokens is not None else None
+    run_kwargs: dict[str, Any] = {"hooks": budget} if budget is not None else {}
 
     log = (logger or _LOGGER).bind(
         agent_name=agent.name,
@@ -162,7 +241,7 @@ async def run_agent_task(
     try:
         if event_queue is None:
             result: RunResult | RunResultStreaming = await asyncio.wait_for(
-                Runner.run(agent, task_input, max_turns=max_turns),
+                Runner.run(agent, task_input, max_turns=max_turns, **run_kwargs),
                 timeout=timeout_seconds,
             )
         else:
@@ -172,9 +251,24 @@ async def run_agent_task(
                     task_input,
                     max_turns=max_turns,
                     event_queue=event_queue,
+                    run_kwargs=run_kwargs,
                 ),
                 timeout=timeout_seconds,
             )
+    except _TokenBudgetStop as e:
+        assert budget is not None
+        log.warning("agent_task_token_budget_exceeded", tokens_used=budget.used)
+        emit_agent_event(
+            event_queue,
+            kind="agent.status",
+            agent=agent.name,
+            status="failed",
+            message=f"{agent.name.title()} hit its token budget",
+        )
+        raise AgentTokenBudgetExceeded(
+            f"agent {agent.name!r} used {budget.used} tokens, over its budget of "
+            f"{budget.max_total_tokens}"
+        ) from e
     except asyncio.TimeoutError as e:
         duration = time.monotonic() - started_at
         log.warning("agent_task_timeout", duration_seconds=duration)
@@ -230,9 +324,10 @@ async def _run_streamed(
     *,
     max_turns: int,
     event_queue: AgentEventQueue,
+    run_kwargs: dict[str, Any] | None = None,
 ) -> RunResultStreaming:
     """Drain semantic SDK events while retaining the final streaming result."""
-    result = Runner.run_streamed(agent, task_input, max_turns=max_turns)
+    result = Runner.run_streamed(agent, task_input, max_turns=max_turns, **(run_kwargs or {}))
     tool_names: dict[str, str] = {}
 
     async for event in result.stream_events():

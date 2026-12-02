@@ -268,3 +268,63 @@ class TestUsage:
         assert (outcome.usage.input_tokens, outcome.usage.output_tokens) == (900, 40)
         assert outcome.usage.requests == 1
         assert outcome.usage.tool_calls == {}
+
+
+class TestTokenBudget:
+    async def test_run_within_budget_succeeds(self, env: None) -> None:
+        from _helpers.fake_model import FakeModel
+
+        usage = Usage(requests=1, input_tokens=900, output_tokens=40, total_tokens=940)
+        agent = Agent[None](name="thrifty", instructions="hi", model=FakeModel(["ok"], usage=usage))
+        outcome = await run_agent_task(agent, "hi", max_total_tokens=1_000)
+        assert outcome.result.final_output_as(str) == "ok"
+
+    async def test_run_over_budget_is_stopped(self, env: None) -> None:
+        from _helpers.fake_model import FakeModel
+        from shared.agent_runner import AgentTokenBudgetExceeded
+
+        usage = Usage(requests=1, input_tokens=900, output_tokens=40, total_tokens=940)
+        agent = Agent[None](name="greedy", instructions="hi", model=FakeModel(["ok"], usage=usage))
+        with pytest.raises(AgentTokenBudgetExceeded, match="used 940 tokens, over its budget of 500"):
+            await run_agent_task(agent, "hi", max_total_tokens=500)
+
+    async def test_budget_must_be_positive(self, env: None) -> None:
+        agent = Agent[None](name="x", instructions="hi")
+        with pytest.raises(ValueError, match="max_total_tokens"):
+            await run_agent_task(agent, "hi", max_total_tokens=0)
+
+
+def test_failed_tool_calls_are_not_counted_as_usage() -> None:
+    from types import SimpleNamespace
+
+    from agents.items import ToolCallItem, ToolCallOutputItem
+
+    from shared.agent_runner import usage_of
+
+    agent = Agent[None](name="x", instructions="hi")
+
+    def call(call_id: str) -> ToolCallItem:
+        raw = SimpleNamespace(call_id=call_id, name="get_route", type="function_call")
+        return ToolCallItem(agent=agent, raw_item=raw)  # type: ignore[arg-type]
+
+    def output(call_id: str, text: str) -> ToolCallOutputItem:
+        raw = {"call_id": call_id, "output": text, "type": "function_call_output"}
+        return ToolCallOutputItem(agent=agent, raw_item=raw, output=text)  # type: ignore[arg-type]
+
+    result = SimpleNamespace(
+        new_items=[
+            call("a"),
+            output("a", '{"duration_minutes": 12}'),
+            call("b"),
+            output("b", "An error occurred while running the tool. Please try again. Error: quota"),
+        ]
+    )
+    assert sum(usage_of(result).tool_calls.values()) == 1
+
+
+def test_mcp_error_text_is_a_failed_call_but_json_is_a_result() -> None:
+    from shared.agent_runner import _tool_failed
+
+    assert _tool_failed({"type": "text", "text": "Google Routes quota is used up. Do not retry."})
+    assert not _tool_failed({"type": "text", "text": '[{"mode": "walk", "duration_minutes": 31}]'})
+    assert not _tool_failed("Lisbon has three good options.")  # a plain function tool's answer

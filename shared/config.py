@@ -59,6 +59,30 @@ class Settings(BaseSettings):
     travel_a2a_url: str = "http://127.0.0.1:8002"
     local_a2a_url: str = "http://127.0.0.1:8001"
     transit_a2a_url: str = "http://127.0.0.1:8004"
+    # How long an agent waits for one MCP tool call. The Agents SDK default is
+    # 5s, which a slow provider search (SerpApi flights, for one) exceeds; keep
+    # this above the slowest provider client's own HTTP timeout.
+    mcp_tool_timeout_seconds: float = Field(default=30.0, gt=0)
+    # Most Google Routes requests one Ground Transport task may make. The
+    # default Routes quota is 100 requests per day and `compare_modes` spends
+    # one per mode, so an uncapped task can use half a day's quota by itself.
+    transit_max_route_requests: int = Field(default=8, ge=1)
+    # Most SerpApi searches one Travel task may make (each one spends a
+    # SerpApi credit). A normal task uses two: flights and hotels.
+    travel_max_searches: int = Field(default=5, ge=1)
+
+    # -- Rate limits (0 turns a limit off) --
+    # Tasks each specialist A2A server accepts, from all callers together.
+    agent_tasks_per_minute: int = Field(default=10, ge=0)
+    agent_tasks_per_day: int = Field(default=300, ge=0)
+    # Model tokens (input + output) one specialist task may use before it is
+    # stopped. A normal task uses 6k-16k.
+    agent_max_tokens_per_task: int = Field(default=60_000, ge=0)
+    # Plans the web app starts: per browser address, and in total.
+    web_plans_per_client_per_hour: int = Field(default=6, ge=0)
+    web_plans_per_day: int = Field(default=60, ge=0)
+    # Model tokens the Concierge may use on one plan. A normal plan uses ~10k.
+    web_max_tokens_per_plan: int = Field(default=120_000, ge=0)
 
     # -- Agent economy --
     # One shared-secret key per agent; the ledger holds them all, each agent
@@ -70,18 +94,40 @@ class Settings(BaseSettings):
     agent_key_travel: SecretStr | None = None
     agent_key_local: SecretStr | None = None
     agent_key_transit: SecretStr | None = None
-    economy_daily_allowance_mc: int = Field(default=50_000, ge=0)
-    economy_daily_cap_mc: int = Field(default=50_000, ge=0)
+    economy_daily_allowance_mc: int = Field(default=500_000, ge=0)
+    economy_daily_cap_mc: int = Field(default=500_000, ge=0)
     economy_hold_seconds: float = Field(default=180.0, gt=0)
     economy_sweep_interval_seconds: float = Field(default=30.0, gt=0)
     # Concierge spend policy: caps on a single delegation and on one trip.
-    economy_max_call_mc: int = Field(default=3_000, gt=0)
-    economy_max_trip_mc: int = Field(default=8_000, ge=0)
+    economy_max_call_mc: int = Field(default=20_000, gt=0)
+    economy_max_trip_mc: int = Field(default=45_000, ge=0)
+    # Without a Concierge ledger key the web app simulates the economy: each
+    # plan opens a wallet with a random budget in this range and charges it
+    # from the agents' metered usage. See economy/simulation.py.
+    economy_sim_enabled: bool = True
+    economy_sim_budget_min_mc: int = Field(default=30_000, gt=0)
+    economy_sim_budget_max_mc: int = Field(default=45_000, gt=0)
 
     # -- Public web app --
     web_plan_timeout_seconds: float = Field(default=360.0, gt=0)
     web_max_turns: int = Field(default=18, ge=1, le=50)
     web_max_concurrent_plans: int = Field(default=2, ge=1, le=20)
+    # Visitors sign in with an account from WEB_VISITORS_DB (manage them with
+    # `python -m web.visitors`). Each account may plan one trip by default.
+    web_auth_enabled: bool = True
+    web_visitors_db: str = "visitors.db"
+    web_session_hours: float = Field(default=12.0, gt=0)
+    # Optional owner account, created or updated at startup with no plan limit.
+    web_owner_username: str | None = None
+    web_owner_password: SecretStr | None = None
+    # Public demo sign-in, printed on the sign-in page. Everyone who uses it
+    # gets their own guest account with one plan. Blank either to turn it off.
+    web_demo_username: str = "guest"
+    web_demo_password: str = "atlas-demo"
+    # Also count a plan against the visitor's network address, so clearing
+    # cookies does not give a second plan. Turn off behind a proxy that hides
+    # visitor addresses, or everyone will share one plan.
+    web_demo_limit_by_address: bool = True
 
     # -- Logging --
     log_level: str = "INFO"

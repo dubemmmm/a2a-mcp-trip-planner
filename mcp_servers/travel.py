@@ -143,12 +143,15 @@ async def _main() -> None:
         except MissingAPIKeyError:
             return None
 
-    client = SerpAPIClient(_key_or_none("serpapi"))
-    print('hereeeeeee!!!')
+    from shared.config import get_settings
+
+    # This process serves one agent task, so the budget is per task.
+    client = SerpAPIClient(
+        _key_or_none("serpapi"), max_searches=get_settings().travel_max_searches
+    )
     try:
         await serve_stdio(build_server(client))
     finally:
-        
         await client.aclose()
 
 if __name__ == "__main__":

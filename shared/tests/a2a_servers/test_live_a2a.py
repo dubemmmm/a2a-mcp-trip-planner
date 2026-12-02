@@ -20,7 +20,7 @@ from typing import Any
 import httpx
 import pytest
 import pytest_asyncio
-from a2a.client import ClientConfig, create_client
+from a2a.client import create_client
 from a2a.types import Message, Part, Role, SendMessageRequest, TaskState
 from agents import Agent
 

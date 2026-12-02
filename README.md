@@ -252,6 +252,119 @@ agents as tools and the Concierge aggregates their results into a validated
 options, weather, daily activities, transport details, and booking next steps
 as dedicated components rather than displaying free-form Markdown.
 
+#### Notes for testers
+
+- **Live weather only reaches about 5 days ahead.** The Local Experience agent
+  gets weather from OpenWeather's free 5-day forecast, so only dates from today
+  to roughly five days out get a live forecast (the form shows the exact dates).
+  To test weather end to end, pick a departure and return inside that window.
+  A trip partly or wholly outside it is still planned; its weather section is
+  marked partial or unavailable instead of being guessed.
+- **Flights, hotels, places and routes are not tied to that window.**
+  Attractions and restaurants (Google Places) and routes (Google Routes) do not
+  depend on the trip dates.
+- **A slow provider no longer drops the call.** Agents wait up to
+  `MCP_TOOL_TIMEOUT_SECONDS` (default 30) for one tool call. The Agents SDK
+  default of 5 seconds was shorter than a slow flight search.
+
+#### Visitor accounts (sign-in and one plan each)
+
+The sign-in page prints a public guest username and password
+(`WEB_DEMO_USERNAME` / `WEB_DEMO_PASSWORD`, default `guest` / `atlas-demo`).
+Everyone who signs in with it gets their own guest account with one plan,
+remembered by a cookie on their device and by their network address, so
+signing in again, clearing cookies or opening a private window does not give a
+second plan. Two limits to know: visitors on one network (an office, a
+household) share the one plan, and behind a reverse proxy every visitor looks
+like the proxy, so either run uvicorn with `--proxy-headers` or set
+`WEB_DEMO_LIMIT_BY_ADDRESS=false` to limit by device only. Blank the username
+or password to turn the guest sign-in off. Named accounts, below, work
+alongside it.
+
+The web app asks every visitor to sign in, and each account may plan **one**
+trip. Accounts live in `visitors.db` (set `WEB_VISITORS_DB` to move it) and
+are managed from the command line:
+
+```bash
+python -m web.visitors add ada                    # one plan; prints a generated password
+python -m web.visitors add ada --password s3cret-1 --plans 3
+python -m web.visitors add me --unlimited         # no limit, for you
+python -m web.visitors list                       # who has used their plan
+python -m web.visitors reset ada                  # give ada their plan back
+python -m web.visitors remove ada
+```
+
+You can also set `WEB_OWNER_USERNAME` and `WEB_OWNER_PASSWORD` in `.env`; that
+account is created at startup with no plan limit. `WEB_AUTH_ENABLED=false`
+turns sign-in off for local development.
+
+How the allowance behaves:
+
+- The plan is taken when planning starts, after the request has passed
+  validation and the rate limits. A plan that fails is given back.
+- The finished itinerary is saved with the account, so a visitor who signs in
+  again sees it even though they cannot plan another.
+- A plan keeps running on the server if the page is closed or reloaded; the
+  page picks it up again and replays what it missed.
+- Passwords are stored as salted scrypt hashes, sessions as hashed tokens in an
+  HTTP-only cookie (`WEB_SESSION_HOURS`, default 12). Sign-in is limited to 8
+  attempts per address every 10 minutes.
+
+Serve the app over HTTPS when it is public: the session cookie is only marked
+`Secure` when the request arrives over HTTPS.
+
+#### Rate limits
+
+Every plan spends model tokens and provider searches, so there are limits at
+three levels. All are environment variables; `0` turns a rate limit off.
+
+| Level | Setting | Default | When it is hit |
+|---|---|---|---|
+| Web app | `WEB_PLANS_PER_CLIENT_PER_HOUR` | 6 | `429` with `Retry-After`, shown on the form |
+| Web app | `WEB_PLANS_PER_DAY` | 60 | same, for all clients together |
+| Web app | `WEB_MAX_TOKENS_PER_PLAN` | 120000 | the Concierge run is stopped and the plan fails |
+| Each agent | `AGENT_TASKS_PER_MINUTE` / `AGENT_TASKS_PER_DAY` | 10 / 300 | the task is rejected before any model call; the Concierge plans without that agent |
+| Each agent | `AGENT_MAX_TOKENS_PER_TASK` | 60000 | the task is stopped and fails |
+| Travel | `TRAVEL_MAX_SEARCHES` | 5 | further SerpApi searches in that task are refused |
+| Transit | `TRANSIT_MAX_ROUTE_REQUESTS` | 8 | further Google Routes lookups in that task are refused |
+
+Counts are kept in memory per process, so they reset on restart and are not
+shared between replicas.
+
+#### The trip wallet (simulated agent economy)
+
+**What a credit is.** One credit is one US cent of real running cost
+(`USD_PER_CREDIT` in `economy/pricing.py`). Model tokens are priced at the
+providers' list prices and each data lookup at what its provider charges, so
+a trip's bill reads as what it cost to run plus each agent's small fee. A
+typical trip comes to roughly 25 to 30 credits (about $0.27), and each plan
+opens a wallet of 30 to 45 credits. The prices are constants at the bottom of
+`economy/pricing.py` with the date they were checked; update them there when
+a provider changes its prices or you change models. Lookups that fail are not
+charged. The page explains all of this to visitors under the form ("How the
+agents pay each other") and lists tokens read and written per agent on the
+final bill. Older text below that gives specific credit amounts predates
+this pricing.
+
+Without `AGENT_KEY_CONCIERGE` the web app simulates the economy so the cost of
+each agent is visible without running the ledger. Each plan opens a wallet with
+a random budget between `ECONOMY_SIM_BUDGET_MIN_MC` and
+`ECONOMY_SIM_BUDGET_MAX_MC` (6 to 10 credits by default). Then, per delegation:
+
+1. the specialist's ceiling is quoted from its price sheet,
+2. that amount is held from the wallet while the specialist works,
+3. the specialist's metered charge (base fee + tokens + tool calls, which it
+   already attaches to its response) is captured, capped at the hold, and the
+   rest of the hold returns to the wallet.
+
+The Concierge's own model usage is charged after every model turn. A specialist
+whose quote no longer fits is countered down or not hired, exactly as with the
+real ledger. Only the opening budget is random; every charge is real usage
+priced in simulated credits, and no credits move anywhere. The live view
+animates the wallet, and the result page itemises the bill per agent. Set
+`ECONOMY_SIM_ENABLED=false` to turn it off. With the ledger configured, the
+same panel shows the real quotes, holds and captures instead.
+
 Each one exposes:
 - `GET /.well-known/agent-card.json` — Agent Card discovery
 - `POST /` — JSON-RPC dispatcher (send_message, get_task, subscribe, …)

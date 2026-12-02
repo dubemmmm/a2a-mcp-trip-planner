@@ -2,22 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Any
-from unittest.mock import AsyncMock, patch
 
 import pytest
 from a2a.types import (
-    AgentCapabilities,
     AgentSkill,
-    Part,
-    Role,
     TaskState,
 )
 from agents import Agent
 
 from a2a_servers.scaffolding import (
     DEFAULT_PROTOCOL_VERSION,
-    OpenAIAgentExecutor,
     build_a2a_app,
     build_agent_card,
     task_is_terminal,

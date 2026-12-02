@@ -149,7 +149,13 @@ async def _main() -> None:
         except MissingAPIKeyError:
             return None
 
-    client = GoogleRoutesClient(_key_or_none("google_routes"))
+    from shared.config import get_settings
+
+    # This process serves one agent task, so the budget is per task.
+    client = GoogleRoutesClient(
+        _key_or_none("google_routes"),
+        max_requests=get_settings().transit_max_route_requests,
+    )
     try:
         await serve_stdio(build_server(client))
     finally:

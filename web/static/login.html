@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in to Atlas</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/styles.css?v=cost.v1">
+</head>
+<body class="login-page">
+  <main class="login-main">
+    <form class="pass login-pass" id="login-form" novalidate>
+      <div class="pass-body">
+        <p class="wordmark">Atlas</p>
+        <h1>Sign in to plan your trip</h1>
+        <p class="login-copy">One trip, planned by four agents that hire and pay each other. Your itinerary stays here after you use it.</p>
+        <label class="field">
+          <span>Username</span>
+          <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required autofocus>
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" required>
+        </label>
+        <p class="form-message" id="login-message" role="alert"></p>
+        <button class="primary-action" id="login-button" type="submit">Sign in</button>
+        <div class="demo-access" id="demo-access" hidden>
+          <p>Try it with the guest sign-in. It covers one trip per visitor.</p>
+          <dl>
+            <div><dt>Username</dt><dd id="demo-username"></dd></div>
+            <div><dt>Password</dt><dd id="demo-password"></dd></div>
+          </dl>
+          <button class="link-button" id="demo-fill" type="button">Fill these in</button>
+        </div>
+      </div>
+    </form>
+  </main>
+  <script src="/static/login.js?v=pass.v3" defer></script>
+</body>
+</html>

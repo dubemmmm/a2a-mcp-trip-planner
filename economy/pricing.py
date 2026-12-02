@@ -13,9 +13,11 @@ pays more than it saw and usually pays less.
 exponential moving average of metered variable cost per skill, so quotes
 follow what the agent really spends.
 
-Everything is integer millicredits. The rates in the sheets are simulated
-credits, not real prices: they are placeholders to tune once metered runs
-show what a typical call consumes.
+Everything is integer millicredits, and a credit is pegged to real money:
+one credit is one US cent (`USD_PER_CREDIT`). The sheets price model tokens
+and data lookups at what the providers list, so a charge reads as what the
+call really cost to run, plus the agent's fee. No money moves; the peg is what
+makes the numbers mean something.
 """
 
 from __future__ import annotations
@@ -29,6 +31,16 @@ from pydantic import BaseModel, ConfigDict, Field
 from shared.agent_runner import RunUsage
 
 _PER_MILLION = 1_000_000
+USD_PER_CREDIT = 0.01
+
+
+def usd_to_mc(amount_usd: float) -> int:
+    """A US-dollar price in millicredits."""
+    return round(amount_usd / USD_PER_CREDIT * 1_000)
+
+
+def mc_to_usd(amount_mc: int) -> float:
+    return amount_mc / 1_000 * USD_PER_CREDIT
 
 
 def _ceil_div(numerator: int, denominator: int) -> int:
@@ -59,6 +71,11 @@ class TokenRate:
 
     input_mc_per_mtok: int
     output_mc_per_mtok: int
+
+    @classmethod
+    def from_usd(cls, input_usd_per_mtok: float, output_usd_per_mtok: float) -> "TokenRate":
+        """A rate from a provider's listed dollar prices per million tokens."""
+        return cls(usd_to_mc(input_usd_per_mtok), usd_to_mc(output_usd_per_mtok))
 
 
 @dataclass(frozen=True)
@@ -177,45 +194,70 @@ class PricingPolicy:
 
 # ------------------------------------------------------------- price sheets
 #
-# Simulated rates. Token rates assume the specialists' default model; tool
-# costs approximate one external API request per call (compare_modes makes
-# one request per travel mode).
+# Provider list prices, checked December 2026. Update them here when the
+# providers change theirs; everything else follows.
+#
+#   Model tokens (USD per million, input / output):
+#     gpt-5.4-mini   0.75 / 4.50    the specialists' model
+#     gpt-5.5        5.00 / 30.00   the Concierge's model
+#   Data lookups (USD per request):
+#     SerpApi search (flights, hotels)        0.015   (5,000 searches for $75)
+#     Google Places text search               0.032
+#     Google Routes, one route                0.005
+#     OpenWeather forecast                    free tier
+#
+# `compare_modes` asks Routes once per travel mode; it is priced at three.
+# Base fees are each agent's own margin on top of its running costs.
 
-SPECIALIST_TOKEN_RATE = TokenRate(input_mc_per_mtok=25_000, output_mc_per_mtok=100_000)
+SPECIALIST_TOKEN_RATE = TokenRate.from_usd(0.75, 4.50)
+ORCHESTRATOR_TOKEN_RATE = TokenRate.from_usd(5.00, 30.00)
+
+_SERPAPI_SEARCH_MC = usd_to_mc(0.015)
+_PLACES_SEARCH_MC = usd_to_mc(0.032)
+_ROUTE_LOOKUP_MC = usd_to_mc(0.005)
 
 TRAVEL_PRICE_SHEET = PriceSheet(
     payee_wallet="travel",
     skills={
-        "search_flights": SkillPrice(base_mc=400, max_mc=2_500, estimate_mc=1_100),
-        "search_hotels": SkillPrice(base_mc=300, max_mc=2_000, estimate_mc=1_000),
-        "estimate_total_cost": SkillPrice(base_mc=100, max_mc=500, estimate_mc=200),
+        "search_flights": SkillPrice(base_mc=400, max_mc=12_000, estimate_mc=4_500),
+        "search_hotels": SkillPrice(base_mc=300, max_mc=10_000, estimate_mc=3_500),
+        "estimate_total_cost": SkillPrice(base_mc=100, max_mc=2_000, estimate_mc=600),
     },
     token_rate=SPECIALIST_TOKEN_RATE,
-    tool_call_mc={"search_flights": 200, "search_hotels": 200, "estimate_total_cost": 0},
+    tool_call_mc={
+        "search_flights": _SERPAPI_SEARCH_MC,
+        "search_hotels": _SERPAPI_SEARCH_MC,
+        "estimate_total_cost": 0,
+    },
 )
 
 LOCAL_PRICE_SHEET = PriceSheet(
     payee_wallet="local",
     skills={
-        "find_attractions": SkillPrice(base_mc=300, max_mc=2_000, estimate_mc=900),
-        "recommend_restaurants": SkillPrice(base_mc=300, max_mc=2_000, estimate_mc=900),
-        "get_weather_forecast": SkillPrice(base_mc=100, max_mc=800, estimate_mc=300),
+        "find_attractions": SkillPrice(base_mc=300, max_mc=20_000, estimate_mc=9_000),
+        "recommend_restaurants": SkillPrice(base_mc=300, max_mc=20_000, estimate_mc=9_000),
+        "get_weather_forecast": SkillPrice(base_mc=100, max_mc=3_000, estimate_mc=800),
     },
     token_rate=SPECIALIST_TOKEN_RATE,
     tool_call_mc={
-        "find_attractions": 100,
-        "recommend_restaurants": 100,
-        "get_weather_forecast": 20,
+        "find_attractions": _PLACES_SEARCH_MC,
+        "recommend_restaurants": _PLACES_SEARCH_MC,
+        "get_weather_forecast": 0,
     },
 )
 
 TRANSIT_PRICE_SHEET = PriceSheet(
     payee_wallet="transit",
     skills={
-        "get_route": SkillPrice(base_mc=200, max_mc=1_500, estimate_mc=600),
-        "compare_modes": SkillPrice(base_mc=300, max_mc=2_000, estimate_mc=900),
-        "total_travel_minutes": SkillPrice(base_mc=100, max_mc=500, estimate_mc=150),
+        # A task is capped at Settings.transit_max_route_requests lookups.
+        "get_route": SkillPrice(base_mc=200, max_mc=10_000, estimate_mc=6_000),
+        "compare_modes": SkillPrice(base_mc=300, max_mc=12_000, estimate_mc=5_500),
+        "total_travel_minutes": SkillPrice(base_mc=100, max_mc=2_000, estimate_mc=500),
     },
     token_rate=SPECIALIST_TOKEN_RATE,
-    tool_call_mc={"get_route": 50, "compare_modes": 150, "total_travel_minutes": 0},
+    tool_call_mc={
+        "get_route": _ROUTE_LOOKUP_MC,
+        "compare_modes": 3 * _ROUTE_LOOKUP_MC,
+        "total_travel_minutes": 0,
+    },
 )

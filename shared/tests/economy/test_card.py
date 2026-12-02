@@ -17,7 +17,8 @@ from economy.card import (
     read_pricing,
 )
 from economy.client import LedgerClient
-from economy.pricing import TRAVEL_PRICE_SHEET, PriceSheet
+from _helpers.price_sheets import TRAVEL_PRICE_SHEET
+from economy.pricing import PriceSheet
 
 LEDGER = "http://ledger:8005"
 

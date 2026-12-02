@@ -78,6 +78,7 @@ async def validate_agent_output(
     max_turns: int = 10,
     logger: structlog.stdlib.BoundLogger | None = None,
     event_queue: AgentEventQueue | None = None,
+    max_total_tokens: int | None = None,
 ) -> ValidatedOutput[T]:
     """Run `agent` with `schema` enforced, retrying once if validation fails.
 
@@ -110,6 +111,7 @@ async def validate_agent_output(
             max_turns=max_turns,
             logger=logger,
             event_queue=event_queue,
+            max_total_tokens=max_total_tokens,
         )
     except AgentTaskError as e:
         # The SDK raises ModelBehaviorError from inside the run; our wrapper
@@ -135,6 +137,7 @@ async def validate_agent_output(
             max_turns=max_turns,
             logger=logger,
             event_queue=event_queue,
+            max_total_tokens=max_total_tokens,
         )
     except AgentTaskError as e:
         if isinstance(e.__cause__, ModelBehaviorError):

@@ -24,7 +24,6 @@ from agents_concierge.tools.user_data import (
 from shared.models import (
     FlightOption,
     HotelOption,
-    Interest,
     Itinerary,
     TripRequest,
 )

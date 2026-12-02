@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
-from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -26,7 +25,6 @@ from a2a.types import (
 from agents import FunctionTool
 
 from agents_concierge.delegation import (
-    DEFAULT_DELEGATION_TIMEOUT_SECONDS,
     DelegationError,
     _delegate,
     build_delegation_tools,
@@ -288,3 +286,33 @@ class TestBuildDelegationTools:
             schema = tool.params_json_schema
             assert "request" in schema.get("properties", {})
             assert "request" in schema.get("required", [])
+
+
+class TestDelegateRateLimited:
+    async def test_rejected_task_tells_the_llm_not_to_retry(self) -> None:
+        card = _card()
+        discovery = _mock_discovery_returning(card)
+        rejected = StreamResponse(
+            task=Task(
+                id="t1",
+                context_id="ctx",
+                status=TaskStatus(state=TaskState.TASK_STATE_REJECTED),
+            )
+        )
+        factory, _client = _mock_factory_with_events([rejected])
+        queue: AgentEventQueue = asyncio.Queue()
+        with pytest.raises(DelegationError, match="rate limited.*Do not retry"):
+            await _delegate(
+                request="x",
+                agent_url="http://travel:8002",
+                skill_id="search_flights",
+                discovery=discovery,
+                client_factory=factory,
+                timeout_seconds=5.0,
+                event_queue=queue,
+                event_agent_name="travel",
+            )
+        messages = []
+        while not queue.empty():
+            messages.append(queue.get_nowait().message)
+        assert "Travel specialist is at its rate limit" in messages

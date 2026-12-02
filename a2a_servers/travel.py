@@ -16,7 +16,7 @@ from economy.payee import Payee
 from economy.pricing import TRAVEL_PRICE_SHEET, PriceSheet, PricingPolicy
 from shared.config import get_settings
 
-from .scaffolding import build_a2a_app, build_agent_card
+from .scaffolding import TaskLimits, build_a2a_app, build_agent_card
 
 TRAVEL_AGENT_DESCRIPTION = (
     "Searches flights and hotels and estimates trip cost. "
@@ -86,7 +86,9 @@ def build_app(
     )
     pricing = PricingPolicy(price_sheet)
     payee = Payee(ledger, pricing) if ledger is not None else None
-    return build_a2a_app(agent, card, pricing=pricing, payee=payee)
+    return build_a2a_app(
+        agent, card, pricing=pricing, payee=payee, limits=TaskLimits.from_settings()
+    )
 
 
 def _uvicorn_app() -> object:

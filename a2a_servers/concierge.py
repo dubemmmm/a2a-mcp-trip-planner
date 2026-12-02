@@ -14,7 +14,7 @@ from a2a.types import AgentSkill
 
 from agents_concierge.agent import CONCIERGE_AGENT_NAME, build_concierge_agent
 
-from .scaffolding import build_a2a_app, build_agent_card
+from .scaffolding import TaskLimits, build_a2a_app, build_agent_card
 
 CONCIERGE_AGENT_DESCRIPTION = (
     "Plans and remembers a traveler's trips. Stores preferences and "
@@ -66,7 +66,7 @@ def build_app(*, public_url: str = "http://localhost:8003") -> object:
         url=public_url,
         skills=_skills(),
     )
-    return build_a2a_app(agent, card)
+    return build_a2a_app(agent, card, limits=TaskLimits.from_settings())
 
 
 def _uvicorn_app() -> object:

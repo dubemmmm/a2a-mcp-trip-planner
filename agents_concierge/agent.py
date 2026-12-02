@@ -91,6 +91,7 @@ def build_concierge_mcp_server(*, mcp_url: str | None = None) -> MCPServer:
     if mcp_url is not None:
         return MCPServerStreamableHttp(
             params={"url": mcp_url},
+            client_session_timeout_seconds=get_settings().mcp_tool_timeout_seconds,
             name=f"{CONCIERGE_AGENT_NAME}-mcp",
         )
     return MCPServerStdio(
@@ -104,6 +105,7 @@ def build_concierge_mcp_server(*, mcp_url: str | None = None) -> MCPServer:
         },
         name=f"{CONCIERGE_AGENT_NAME}-mcp",
         cache_tools_list=True,
+        client_session_timeout_seconds=get_settings().mcp_tool_timeout_seconds,
     )
 
 

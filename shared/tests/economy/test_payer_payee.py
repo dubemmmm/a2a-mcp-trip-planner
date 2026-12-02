@@ -19,7 +19,8 @@ from economy.client import LedgerClient
 from economy.payee import Payee, PaymentRefused
 from economy.payer import Authorization, Payer, Rejection
 from economy.policy import RejectReason, SpendPolicy
-from economy.pricing import TRAVEL_PRICE_SHEET, PricingPolicy
+from _helpers.price_sheets import TRAVEL_PRICE_SHEET
+from economy.pricing import PricingPolicy
 from economy.protocol import QuoteDeclined, QuoteOffer, QuoteRequest
 from economy.service import Credentials, create_app
 from shared.agent_runner import RunUsage

@@ -95,7 +95,7 @@
       if (recommended) card.append(element("span", "recommendation-badge", "Recommended"));
       card.append(element("h3", "", [flight.airline, flight.flight_number].filter(Boolean).join(" ")));
       card.append(optionMeta([
-        `${flight.departure} → ${flight.arrival}`,
+        `${flight.departure} to ${flight.arrival}`,
         flight.stops === null ? null : `${flight.stops} stop${flight.stops === 1 ? "" : "s"}`,
       ]));
       card.append(element("strong", "option-price", money(flight.price_usd)));
@@ -173,7 +173,7 @@
       const details = [option.mode];
       if (option.duration_minutes !== null) details.push(`${option.duration_minutes} min`);
       if (option.distance_km !== null) details.push(`${option.distance_km.toFixed(1)} km`);
-      const chip = element("span", "transport-chip", details.join(" · "));
+      const chip = element("span", "transport-chip", details.join(", "));
       if (option.note) chip.title = option.note;
       wrapper.append(chip);
     }
@@ -184,7 +184,7 @@
     const wrapper = element("div", "days-list");
     for (const day of days) {
       const node = section(
-        `${dateLabel(day.day, { weekday: "long" })} · ${day.title}`,
+        `${dateLabel(day.day, { weekday: "long" })}: ${day.title}`,
         "day-section",
       );
       if (day.weather_note) node.append(paragraph(day.weather_note, "day-weather-note"));

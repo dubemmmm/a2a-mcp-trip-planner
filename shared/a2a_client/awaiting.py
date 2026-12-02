@@ -20,16 +20,19 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
 import structlog
 from a2a.client import Client
 from a2a.types import (
+    Artifact,
     GetTaskRequest,
     StreamResponse,
     TaskState,
 )
+from google.protobuf.json_format import MessageToDict
 
 from shared.agent_events import AgentEventQueue, emit_agent_event
 
@@ -74,6 +77,9 @@ class TaskResult:
     state: int  # TaskState enum value
     artifacts_text: tuple[str, ...] = field(default_factory=tuple)
     duration_seconds: float = 0.0
+    # The `"economy"` metadata a priced specialist attaches to its artifact
+    # (metered charge and usage), when there is one.
+    economy: Mapping[str, Any] | None = None
 
     @property
     def is_success(self) -> bool:
@@ -129,6 +135,28 @@ def _extract_artifact_text(event: StreamResponse) -> tuple[str, ...]:
     return tuple(out)
 
 
+def _economy_of(artifacts: Iterable[Artifact]) -> dict[str, Any] | None:
+    """Return the last `"economy"` metadata block found on `artifacts`."""
+    found: dict[str, Any] | None = None
+    for artifact in artifacts:
+        if not artifact.HasField("metadata"):
+            continue
+        economy = MessageToDict(artifact.metadata).get("economy")
+        if isinstance(economy, dict):
+            found = economy
+    return found
+
+
+def _extract_economy(event: StreamResponse) -> dict[str, Any] | None:
+    """Extract a specialist's metered-charge metadata from artifact events."""
+    which = _payload_field(event)
+    if which == "task":
+        return _economy_of(event.task.artifacts)
+    if which == "artifact_update":
+        return _economy_of([event.artifact_update.artifact])
+    return None
+
+
 async def _await_stream(
     handle: TaskHandle,
     *,
@@ -148,9 +176,10 @@ async def _await_stream(
     collected_text: list[str] = []
     last_state: int | None = None
     task_id: str | None = None
+    economy: dict[str, Any] | None = None
 
     async def _drain() -> None:
-        nonlocal last_state, task_id
+        nonlocal last_state, task_id, economy
         async for event in handle.events:
             tid = _extract_task_id(event)
             if tid is not None:
@@ -173,6 +202,7 @@ async def _await_stream(
             artifact_text = _extract_artifact_text(event)
             for text in artifact_text:
                 collected_text.append(text)
+            economy = _extract_economy(event) or economy
             if artifact_text:
                 emit_agent_event(
                     event_queue,
@@ -225,6 +255,7 @@ async def _await_stream(
         state=last_state,
         artifacts_text=tuple(collected_text),
         duration_seconds=duration,
+        economy=economy,
     )
 
 
@@ -297,6 +328,7 @@ async def _await_poll(
                 state=state,
                 artifacts_text=artifact_text,
                 duration_seconds=duration,
+                economy=_economy_of(task.artifacts),
             )
 
         await asyncio.sleep(min(poll_interval_seconds, max(remaining - 0.01, 0.01)))

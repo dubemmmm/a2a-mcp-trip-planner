@@ -3,216 +3,234 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Plan a trip with a network of specialist AI agents.">
+  <meta name="description" content="One trip, planned by four AI agents that hire and pay each other.">
   <title>Atlas Trip Planner</title>
-  <link rel="stylesheet" href="/static/styles.css?v=live-sse.v1">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/styles.css?v=cost.v1">
 </head>
 <body>
-  <svg class="icon-library" aria-hidden="true">
-    <symbol id="icon-plane" viewBox="0 0 24 24"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5L21 16Z"/></symbol>
-    <symbol id="icon-pin" viewBox="0 0 24 24"><path d="M12 22s7-6.1 7-13A7 7 0 1 0 5 9c0 6.9 7 13 7 13Zm0-10a3 3 0 1 1 0-6 3 3 0 0 1 0 6Z"/></symbol>
-    <symbol id="icon-calendar" viewBox="0 0 24 24"><path d="M7 2v3M17 2v3M3.5 9h17M5 4h14a2 2 0 0 1 2 2v14H3V6a2 2 0 0 1 2-2Z"/></symbol>
-    <symbol id="icon-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
-    <symbol id="icon-wallet" viewBox="0 0 24 24"><path d="M3 6.5h15a3 3 0 0 1 3 3V20H3a2 2 0 0 1-2-2V5a3 3 0 0 1 3-3h13v4.5M16 13h5"/></symbol>
-    <symbol id="icon-bed" viewBox="0 0 24 24"><path d="M3 4v17M21 21v-8a3 3 0 0 0-3-3H8a3 3 0 0 0-3 3v3h16M7 10V7h5a2 2 0 0 1 2 2v1"/></symbol>
-    <symbol id="icon-speed" viewBox="0 0 24 24"><path d="M4.93 19a10 10 0 1 1 14.14 0M12 12l4-4M12 17a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/></symbol>
-    <symbol id="icon-note" viewBox="0 0 24 24"><path d="M4 3h16v14H8l-4 4V3Zm4 5h8M8 12h5"/></symbol>
-    <symbol id="icon-food" viewBox="0 0 24 24"><path d="M7 2v8M4 2v5a3 3 0 0 0 6 0V2M7 10v12M17 2v20M17 2c4 3 4 8 0 11"/></symbol>
-    <symbol id="icon-history" viewBox="0 0 24 24"><path d="M3 10h18M5 10v9M9 10v9M15 10v9M19 10v9M2 22h20M12 2 3 7h18l-9-5Z"/></symbol>
-    <symbol id="icon-nature" viewBox="0 0 24 24"><path d="M12 22V8M5 13c0-5 3-9 7-11 4 2 7 6 7 11a7 7 0 0 1-14 0Zm7 4-4-4M12 13l4-4"/></symbol>
-    <symbol id="icon-art" viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0 0 18h1.5a2 2 0 0 0 0-4H12a2 2 0 0 1 0-4h3a6 6 0 0 0 0-12h-3ZM7.5 10h.01M9 6.5h.01M14 6h.01M17 9h.01"/></symbol>
-    <symbol id="icon-nightlife" viewBox="0 0 24 24"><path d="M5 3h14l-5 8v8h3v2H7v-2h3v-8L5 3Zm2 3h10M8 6l4 5 4-5"/></symbol>
-    <symbol id="icon-shopping" viewBox="0 0 24 24"><path d="M5 8h14l1 13H4L5 8Zm4 2V6a3 3 0 0 1 6 0v4"/></symbol>
-    <symbol id="icon-building" viewBox="0 0 24 24"><path d="M4 22V5l8-3 8 3v17M8 8h2M14 8h2M8 12h2M14 12h2M8 16h2M14 16h2M10 22v-3h4v3"/></symbol>
-    <symbol id="icon-beach" viewBox="0 0 24 24"><path d="M3 18c2-2 4-2 6 0s4 2 6 0 4-2 6 0M12 15V6M6 10c1-4 4-7 6-7s5 3 6 7c-2-1-4-1-6 1-2-2-4-2-6-1Z"/></symbol>
-    <symbol id="icon-transit" viewBox="0 0 24 24"><path d="M6 3h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm-2 8h16M8 21l2-3M16 21l-2-3M8 7h.01M16 7h.01"/></symbol>
-    <symbol id="icon-car" viewBox="0 0 24 24"><path d="m5 11 2-6h10l2 6M3 11h18v7H3v-7Zm3 7v3M18 18v3M7 14h.01M17 14h.01"/></symbol>
-    <symbol id="icon-walk" viewBox="0 0 24 24"><path d="M13 4a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm-1 4 3 3 3 1M12 8 9 13l-4 2M10 12l3 4-1 6M13 16l5 5"/></symbol>
-    <symbol id="icon-bike" viewBox="0 0 24 24"><path d="M5 20a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM19 20a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM5 16l4-8h4l3 8M9 8l4 8H5M14 5h3"/></symbol>
-    <symbol id="icon-spark" viewBox="0 0 24 24"><path d="m12 2 1.4 5.6L19 9l-5.6 1.4L12 16l-1.4-5.6L5 9l5.6-1.4L12 2ZM19 15l.7 2.3L22 18l-2.3.7L19 21l-.7-2.3L16 18l2.3-.7L19 15Z"/></symbol>
-  </svg>
-
   <header class="site-header">
-    <a class="brand" href="/" aria-label="Atlas trip planner home">
-      <span class="brand-mark"><svg><use href="#icon-spark"></use></svg></span>
-      <span>Atlas</span>
-    </a>
-    <div class="agent-status"><span></span> 4 agents ready</div>
+    <a class="wordmark" href="/">Atlas</a>
+    <div class="visitor-bar" id="visitor-bar" hidden>
+      <span id="visitor-summary"></span>
+      <button class="link-button" id="sign-out" type="button">Sign out</button>
+    </div>
   </header>
 
   <main>
-    <section class="hero">
-      <p class="eyebrow">Multi-agent trip planning</p>
-      <h1>Build a trip worth<br><em>looking forward to.</em></h1>
-      <p class="hero-copy">Choose the details. Atlas coordinates specialist agents for travel, local experiences, weather, and getting around.</p>
-      <div class="agent-line" aria-label="Agents involved">
-        <span>Concierge</span><i></i><span>Travel</span><i></i><span>Local</span><i></i><span>Transit</span>
-      </div>
-    </section>
-
     <section class="planner-shell" aria-labelledby="planner-title">
-      <div class="planner-heading">
-        <div>
-          <p class="step-label">Your trip brief</p>
-          <h2 id="planner-title">Where are you headed?</h2>
-        </div>
-        <p>Required fields are marked *</p>
-      </div>
+      <h1 id="planner-title">One trip, planned by four agents that hire and pay each other.</h1>
+      <p class="lede">Fill in the pass. The Concierge hires Travel, Local and Transit agents, pays them from a trip wallet, and hands you one itinerary. You watch it happen.</p>
 
-      <form id="trip-form" novalidate>
-        <div class="form-grid form-grid-two">
-          <label class="field">
-            <span>Flying from *</span>
-            <span class="control with-icon">
-              <svg><use href="#icon-plane"></use></svg>
-              <input id="origin" name="origin" list="airports" placeholder="City or airport code" autocomplete="off" required>
-            </span>
-          </label>
-          <label class="field">
-            <span>Destination *</span>
-            <span class="control with-icon">
-              <svg><use href="#icon-pin"></use></svg>
-              <input id="destination" name="destination" placeholder="Where do you want to go?" autocomplete="off" required>
-            </span>
-          </label>
-        </div>
-
-        <datalist id="airports">
-          <option value="ATL - Atlanta"></option><option value="JFK - New York"></option>
-          <option value="LAX - Los Angeles"></option><option value="ORD - Chicago"></option>
-          <option value="DFW - Dallas"></option><option value="SFO - San Francisco"></option>
-        </datalist>
-
-        <div class="form-grid form-grid-four">
-          <label class="field">
-            <span>Departure *</span>
-            <span class="control with-icon compact"><svg><use href="#icon-calendar"></use></svg><input id="start-date" name="start_date" type="date" required></span>
-          </label>
-          <label class="field">
-            <span>Return *</span>
-            <span class="control with-icon compact"><svg><use href="#icon-calendar"></use></svg><input id="end-date" name="end_date" type="date" required></span>
-          </label>
-          <label class="field">
-            <span>Travelers *</span>
-            <span class="control with-icon compact"><svg><use href="#icon-users"></use></svg><select name="travelers" required><option value="1">1 traveler</option><option value="2">2 travelers</option><option value="3">3 travelers</option><option value="4">4 travelers</option><option value="5">5 travelers</option><option value="6">6 travelers</option></select></span>
-          </label>
-          <label class="field">
-            <span>Total budget *</span>
-            <span class="control with-icon compact"><svg><use href="#icon-wallet"></use></svg><input name="budget_usd" type="number" min="100" max="100000" step="50" placeholder="1500" required></span>
-          </label>
-        </div>
-
-        <fieldset class="choice-section">
-          <legend>What are you interested in? *</legend>
-          <p>Select at least one. Your Local Experience agent uses these to search.</p>
-          <div class="choice-grid interests-grid">
-            <label class="choice-card"><input type="checkbox" name="interests" value="food"><span><svg><use href="#icon-food"></use></svg>Food</span></label>
-            <label class="choice-card"><input type="checkbox" name="interests" value="history"><span><svg><use href="#icon-history"></use></svg>History</span></label>
-            <label class="choice-card"><input type="checkbox" name="interests" value="nature"><span><svg><use href="#icon-nature"></use></svg>Nature</span></label>
-            <label class="choice-card"><input type="checkbox" name="interests" value="art"><span><svg><use href="#icon-art"></use></svg>Art</span></label>
-            <label class="choice-card"><input type="checkbox" name="interests" value="nightlife"><span><svg><use href="#icon-nightlife"></use></svg>Nightlife</span></label>
-            <label class="choice-card"><input type="checkbox" name="interests" value="shopping"><span><svg><use href="#icon-shopping"></use></svg>Shopping</span></label>
-            <label class="choice-card"><input type="checkbox" name="interests" value="architecture"><span><svg><use href="#icon-building"></use></svg>Architecture</span></label>
-            <label class="choice-card"><input type="checkbox" name="interests" value="beaches"><span><svg><use href="#icon-beach"></use></svg>Beaches</span></label>
+      <form class="pass" id="trip-form" novalidate>
+        <div class="pass-body">
+          <div class="route-row">
+            <label class="route-field">
+              <span>Flying from</span>
+              <input id="origin" name="origin" list="airports" placeholder="JFK" autocomplete="off" maxlength="80" required>
+            </label>
+            <span class="route-to" aria-hidden="true">to</span>
+            <label class="route-field">
+              <span>Destination</span>
+              <input id="destination" name="destination" placeholder="Lisbon" autocomplete="off" maxlength="80" required>
+            </label>
           </div>
-          <p class="field-error" id="interest-error" role="alert"></p>
-        </fieldset>
+          <datalist id="airports">
+            <option value="ATL - Atlanta"></option><option value="JFK - New York"></option>
+            <option value="LAX - Los Angeles"></option><option value="ORD - Chicago"></option>
+            <option value="DFW - Dallas"></option><option value="SFO - San Francisco"></option>
+          </datalist>
 
-        <div class="form-grid form-grid-two preference-row">
-          <label class="field">
-            <span>Stay style *</span>
-            <span class="control with-icon"><svg><use href="#icon-bed"></use></svg><select name="lodging_style" required><option value="budget">Budget and practical</option><option value="midrange" selected>Comfortable midrange</option><option value="upscale">Upscale</option><option value="luxury">Luxury</option></select></span>
-          </label>
-          <label class="field">
-            <span>Trip pace *</span>
-            <span class="control with-icon"><svg><use href="#icon-speed"></use></svg><select name="pace" required><option value="relaxed">Relaxed</option><option value="balanced" selected>Balanced</option><option value="active">Active and packed</option></select></span>
-          </label>
-        </div>
-
-        <fieldset class="choice-section transport-section">
-          <legend>How do you like to get around? *</legend>
-          <p>Select every mode the Transit agent should compare.</p>
-          <div class="choice-grid transport-grid">
-            <label class="choice-card"><input type="checkbox" name="transport_modes" value="transit" checked><span><svg><use href="#icon-transit"></use></svg>Public transit</span></label>
-            <label class="choice-card"><input type="checkbox" name="transport_modes" value="walk" checked><span><svg><use href="#icon-walk"></use></svg>Walking</span></label>
-            <label class="choice-card"><input type="checkbox" name="transport_modes" value="drive"><span><svg><use href="#icon-car"></use></svg>Driving</span></label>
-            <label class="choice-card"><input type="checkbox" name="transport_modes" value="bicycle"><span><svg><use href="#icon-bike"></use></svg>Cycling</span></label>
+          <div class="field-row field-row-four">
+            <label class="field"><span>Departure</span><input id="start-date" name="start_date" type="date" required></label>
+            <label class="field"><span>Return</span><input id="end-date" name="end_date" type="date" required></label>
+            <label class="field"><span>Travelers</span>
+              <select name="travelers" required><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option></select>
+            </label>
+            <label class="field"><span>Total budget, USD</span><input name="budget_usd" type="number" min="100" max="100000" step="50" placeholder="1500" inputmode="numeric" required></label>
           </div>
-          <p class="field-error" id="transport-error" role="alert"></p>
-        </fieldset>
 
-        <label class="field notes-field">
-          <span>Anything else?</span>
-          <span class="control with-icon textarea-control"><svg><use href="#icon-note"></use></svg><textarea name="notes" maxlength="500" rows="3" placeholder="Dietary needs, accessibility, must-see places, flight preferences..."></textarea></span>
-        </label>
+          <aside class="tester-note" aria-labelledby="tester-note-title">
+            <strong id="tester-note-title">Live weather only reaches about 5 days ahead</strong>
+            <p id="forecast-window">The weather provider's forecast covers today and roughly the next 5 days.</p>
+            <p>Flights, hotels, places and routes have no such limit. A later trip is still planned, with weather marked partial or unavailable.</p>
+            <p class="date-hint" id="date-hint" role="status"></p>
+          </aside>
 
-        <div class="form-footer">
-          <p><strong>Three specialists, one answer.</strong><br>Your request may take up to a minute while live services respond.</p>
-          <button id="submit-button" type="submit"><svg><use href="#icon-spark"></use></svg><span>Plan my trip</span></button>
+          <fieldset class="choices">
+            <legend>Interests</legend>
+            <p>Pick at least one. The Local agent searches for these.</p>
+            <div class="chip-row">
+              <label class="chip"><input type="checkbox" name="interests" value="food"><span>Food</span></label>
+              <label class="chip"><input type="checkbox" name="interests" value="history"><span>History</span></label>
+              <label class="chip"><input type="checkbox" name="interests" value="nature"><span>Nature</span></label>
+              <label class="chip"><input type="checkbox" name="interests" value="art"><span>Art</span></label>
+              <label class="chip"><input type="checkbox" name="interests" value="nightlife"><span>Nightlife</span></label>
+              <label class="chip"><input type="checkbox" name="interests" value="shopping"><span>Shopping</span></label>
+              <label class="chip"><input type="checkbox" name="interests" value="architecture"><span>Architecture</span></label>
+              <label class="chip"><input type="checkbox" name="interests" value="beaches"><span>Beaches</span></label>
+            </div>
+            <p class="field-error" id="interest-error" role="alert"></p>
+          </fieldset>
+
+          <fieldset class="choices">
+            <legend>Getting around</legend>
+            <p>Pick every way of travelling the Transit agent should compare.</p>
+            <div class="chip-row">
+              <label class="chip"><input type="checkbox" name="transport_modes" value="transit" checked><span>Public transit</span></label>
+              <label class="chip"><input type="checkbox" name="transport_modes" value="walk" checked><span>Walking</span></label>
+              <label class="chip"><input type="checkbox" name="transport_modes" value="drive"><span>Driving</span></label>
+              <label class="chip"><input type="checkbox" name="transport_modes" value="bicycle"><span>Cycling</span></label>
+            </div>
+            <p class="field-error" id="transport-error" role="alert"></p>
+          </fieldset>
+
+          <div class="field-row field-row-two">
+            <label class="field"><span>Where to stay</span>
+              <select name="lodging_style" required><option value="budget">Budget and practical</option><option value="midrange" selected>Comfortable midrange</option><option value="upscale">Upscale</option><option value="luxury">Luxury</option></select>
+            </label>
+            <label class="field"><span>Pace</span>
+              <select name="pace" required><option value="relaxed">Relaxed</option><option value="balanced" selected>Balanced</option><option value="active">Active and packed</option></select>
+            </label>
+          </div>
+
+          <label class="field"><span>Anything else (optional)</span>
+            <textarea name="notes" maxlength="500" rows="2" placeholder="Dietary needs, accessibility, must-see places, flight preferences"></textarea>
+          </label>
         </div>
-        <p class="form-message" id="form-message" role="alert"></p>
+
+        <div class="pass-stub">
+          <dl class="stub-facts" id="stub-facts" hidden>
+            <div><dt>Visitor</dt><dd id="visitor-name"></dd></div>
+            <div><dt>Plans left</dt><dd id="plans-left"></dd></div>
+          </dl>
+          <p class="stub-note" id="stub-note">Planning takes about a minute while live services answer.</p>
+          <p class="form-message" id="form-message" role="alert"></p>
+          <button class="primary-action" id="submit-button" type="submit">Plan my trip</button>
+        </div>
       </form>
+
+      <section class="explainer" aria-labelledby="explainer-title">
+        <h2 id="explainer-title">How the agents pay each other</h2>
+        <p class="explainer-lede">Each agent is a separate service with its own price list, the way agents run by different companies would be. The Concierge works for you and spends from a trip wallet. The wallet is play money and nothing is charged to you, but the prices are real: one credit is one US cent of what the work costs to run.</p>
+        <ol class="pay-steps">
+          <li><h3>Quote</h3><p>The Concierge asks an agent to do a job. The agent replies with the most it will charge.</p></li>
+          <li><h3>Hold</h3><p>The Concierge sets that amount aside in the wallet. If the wallet cannot cover it, the agent is not hired.</p></li>
+          <li><h3>Work</h3><p>The agent does the job. Every token its AI model reads and writes is counted, and so is every data lookup.</p></li>
+          <li><h3>Settle</h3><p>The agent is paid for what it used plus its fee, never more than its quote. The rest of the hold returns to the wallet.</p></li>
+        </ol>
+        <div class="rates" id="rates" hidden>
+          <h3>What things cost</h3>
+          <p>A token is about three quarters of a word. Models charge for the text they read and, at a higher price, the text they write. The Concierge also pays for its own thinking, turn by turn.</p>
+          <div class="bill-scroll">
+            <table class="rate-table">
+              <thead><tr><th scope="col">Agent</th><th scope="col">AI model</th><th scope="col">Reading, per million tokens</th><th scope="col">Writing, per million tokens</th><th scope="col">Fee per job</th><th scope="col">Data lookups</th></tr></thead>
+              <tbody id="rate-rows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
     </section>
 
     <section class="progress-panel" id="progress-panel" hidden aria-live="polite">
       <div class="live-heading">
-        <div>
-          <p class="eyebrow">Live agent network</p>
-          <h2 id="progress-title">Building your trip</h2>
-          <p id="progress-copy">Connecting the Concierge to the specialist network.</p>
+        <h2 id="progress-title">Planning your trip</h2>
+        <p id="progress-copy">Connecting the Concierge to the specialist agents.</p>
+      </div>
+      <div class="wallet-panel" id="wallet-panel" hidden>
+        <div class="wallet-head">
+          <div class="wallet-figure">
+            <span class="wallet-label">Trip wallet, <span id="wallet-mode">simulated credits</span></span>
+            <strong><span id="wallet-remaining">0.00</span><small>credits left</small></strong>
+            <span class="wallet-sub" id="wallet-sub"></span>
+          </div>
+          <div class="wallet-meter-wrap">
+            <div class="wallet-meter" id="wallet-meter" role="img" aria-label="Share of the trip wallet paid to and held for each agent">
+              <span data-seg="concierge" data-kind="spent"></span>
+              <span data-seg="travel" data-kind="spent"></span><span data-seg="travel" data-kind="held"></span>
+              <span data-seg="local" data-kind="spent"></span><span data-seg="local" data-kind="held"></span>
+              <span data-seg="transit" data-kind="spent"></span><span data-seg="transit" data-kind="held"></span>
+            </div>
+            <div class="wallet-legend"><span><i class="legend-spent"></i>Paid</span><span><i class="legend-held"></i>On hold until the work is delivered</span><span><i class="legend-free"></i>Unspent</span></div>
+            <p class="wallet-caption">One credit is one US cent of real running cost. Each agent quotes a ceiling, that amount is held, and it is paid only for the tokens and lookups it used.</p>
+          </div>
         </div>
-        <div class="stream-badge"><span></span> SSE connected</div>
+        <ul class="wallet-agents" aria-label="Cost per agent">
+          <li class="wallet-agent" data-wallet-agent="concierge"><span class="wallet-swatch"></span><span class="wallet-agent-name">Concierge</span><strong data-spent>0.00</strong><span class="wallet-agent-detail" data-detail>Reasoning, billed per model turn</span></li>
+          <li class="wallet-agent" data-wallet-agent="travel"><span class="wallet-swatch"></span><span class="wallet-agent-name">Travel</span><strong data-spent>0.00</strong><span class="wallet-agent-detail" data-detail>Not hired yet</span></li>
+          <li class="wallet-agent" data-wallet-agent="local"><span class="wallet-swatch"></span><span class="wallet-agent-name">Local</span><strong data-spent>0.00</strong><span class="wallet-agent-detail" data-detail>Not hired yet</span></li>
+          <li class="wallet-agent" data-wallet-agent="transit"><span class="wallet-swatch"></span><span class="wallet-agent-name">Transit</span><strong data-spent>0.00</strong><span class="wallet-agent-detail" data-detail>Not hired yet</span></li>
+        </ul>
       </div>
       <div class="live-workspace">
-        <div class="agent-graph-wrap" aria-label="Live agent delegation graph">
-          <svg class="agent-graph" viewBox="0 0 720 330" role="img" aria-labelledby="graph-title graph-description">
-            <title id="graph-title">Trip planning agent network</title>
-            <desc id="graph-description">The Concierge delegates in parallel to Travel, Local, and Transit specialist agents.</desc>
-            <path class="graph-edge" data-edge="travel" d="M360 104 C330 160 220 165 145 218"></path>
+        <div class="agent-graph-wrap">
+          <svg class="agent-graph" viewBox="0 0 720 352" role="img" aria-labelledby="graph-title graph-description">
+            <title id="graph-title">Agents planning this trip</title>
+            <desc id="graph-description">The Concierge hires the Travel, Local and Transit agents at the same time.</desc>
+            <path class="graph-edge" data-edge="travel" d="M345 101 C320 160 220 165 145 218"></path>
             <path class="graph-edge" data-edge="local" d="M360 104 L360 218"></path>
-            <path class="graph-edge" data-edge="transit" d="M360 104 C390 160 500 165 575 218"></path>
+            <path class="graph-edge" data-edge="transit" d="M375 101 C400 160 500 165 575 218"></path>
             <g class="agent-node" data-agent="concierge" transform="translate(360 72)">
               <circle class="node-halo" r="43"></circle><circle class="node-core" r="32"></circle>
-              <text class="node-mark" y="6">C</text><text class="node-name" y="61">Concierge</text>
-              <text class="node-status" data-status-for="concierge" y="78">Queued</text>
+              <text class="node-mark" y="7">C</text><text class="node-name node-label-side" x="-52" y="-2">Concierge</text>
+              <text class="node-status node-label-side" data-status-for="concierge" x="-52" y="15">Queued</text>
+              <text class="node-cost node-cost-side" data-cost-for="concierge" x="52" y="5"></text>
             </g>
             <g class="agent-node" data-agent="travel" transform="translate(130 250)">
               <circle class="node-halo" r="43"></circle><circle class="node-core" r="32"></circle>
-              <text class="node-mark" y="6">T</text><text class="node-name" y="61">Travel</text>
+              <text class="node-mark" y="7">T</text><text class="node-name" y="61">Travel</text>
               <text class="node-status" data-status-for="travel" y="78">Waiting</text>
+              <text class="node-cost" data-cost-for="travel" y="95"></text>
             </g>
             <g class="agent-node" data-agent="local" transform="translate(360 250)">
               <circle class="node-halo" r="43"></circle><circle class="node-core" r="32"></circle>
-              <text class="node-mark" y="6">L</text><text class="node-name" y="61">Local</text>
+              <text class="node-mark" y="7">L</text><text class="node-name" y="61">Local</text>
               <text class="node-status" data-status-for="local" y="78">Waiting</text>
+              <text class="node-cost" data-cost-for="local" y="95"></text>
             </g>
             <g class="agent-node" data-agent="transit" transform="translate(590 250)">
               <circle class="node-halo" r="43"></circle><circle class="node-core" r="32"></circle>
-              <text class="node-mark" y="6">G</text><text class="node-name" y="61">Transit</text>
+              <text class="node-mark" y="7">G</text><text class="node-name" y="61">Transit</text>
               <text class="node-status" data-status-for="transit" y="78">Waiting</text>
+              <text class="node-cost" data-cost-for="transit" y="95"></text>
             </g>
+            <g id="coin-layer" aria-hidden="true"></g>
           </svg>
         </div>
         <div class="event-console">
-          <div class="console-heading"><span>Execution timeline</span><span class="live-pulse">Live</span></div>
-          <ol id="event-timeline" class="event-timeline" aria-label="Live planning events"></ol>
+          <h3>What the agents are doing</h3>
+          <ol id="event-timeline" class="event-timeline" aria-label="Planning events, newest first"></ol>
         </div>
       </div>
     </section>
 
     <section class="result-panel" id="result-panel" hidden aria-live="polite">
       <div class="result-heading">
-        <div><p class="eyebrow">Your itinerary</p><h2 id="result-title">Trip plan ready</h2></div>
-        <button id="start-over" type="button">Plan another trip</button>
+        <h1 id="result-title">Your trip plan</h1>
+        <button class="secondary-action" id="start-over" type="button">Plan another trip</button>
       </div>
       <p class="result-meta" id="result-meta"></p>
-      <div class="result-summary" id="result-summary"></div>
+      <dl class="result-summary" id="result-summary"></dl>
       <article class="itinerary-content" id="result-content"></article>
+      <section class="network-bill" id="network-bill" hidden aria-labelledby="bill-title">
+        <div class="bill-head">
+          <h2 id="bill-title">What the agents charged</h2>
+          <p id="bill-meta"></p>
+        </div>
+        <div class="bill-scroll">
+          <table>
+            <thead><tr><th scope="col">Agent</th><th scope="col">Work</th><th scope="col">Tokens read</th><th scope="col">Tokens written</th><th scope="col">Fee</th><th scope="col">Model usage</th><th scope="col">Data APIs</th><th scope="col">Charged</th></tr></thead>
+            <tbody id="bill-rows"></tbody>
+            <tfoot><tr><th scope="row" colspan="7">Total</th><td id="bill-total"></td></tr></tfoot>
+          </table>
+        </div>
+        <p class="bill-note" id="bill-note"></p>
+      </section>
     </section>
   </main>
 
-  <footer><span>Atlas Trip Planner</span><span>OpenAI Agents SDK · A2A · MCP</span></footer>
-  <script src="/static/itinerary.js?v=trip-plan.v1" defer></script>
-  <script src="/static/app.js?v=live-sse.v1" defer></script>
+  <footer class="site-footer">Atlas is a demo of agents working over the A2A and MCP protocols. Prices and availability come from live services and can change.</footer>
+  <script src="/static/itinerary.js?v=cost.v1" defer></script>
+  <script src="/static/app.js?v=cost.v1" defer></script>
 </body>
 </html>

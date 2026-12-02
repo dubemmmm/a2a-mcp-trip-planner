@@ -31,7 +31,7 @@ import httpx
 import structlog
 from a2a.client import Client, ClientFactory
 from a2a.client.client import ClientConfig
-from a2a.types import AgentCard, Message, Part, Role, SendMessageRequest
+from a2a.types import AgentCard, Message, Part, Role, SendMessageRequest, TaskState
 from agents import FunctionTool, function_tool
 from google.protobuf.json_format import MessageToDict
 
@@ -48,6 +48,7 @@ from economy.protocol import (
     parse_quote_reply,
     quote_request_metadata,
 )
+from economy.simulation import SimulatedCharge, SimulatedHold, SimulatedTripWallet
 
 from shared.agent_events import AgentEventQueue, emit_agent_event
 from shared.a2a_client import (
@@ -125,6 +126,7 @@ async def _delegate(
     event_queue: AgentEventQueue | None = None,
     event_agent_name: str | None = None,
     payer: Payer | None = None,
+    wallet: SimulatedTripWallet | None = None,
 ) -> str:
     """Run one full delegation: discover, (pay,) submit, await, return text.
 
@@ -132,6 +134,11 @@ async def _delegate(
     line for a paid call, or a "NOT CALLED" explanation when the call was not
     affordable. Raises `DelegationError` on any failure path so the SDK
     reports a single consistent shape to the LLM.
+
+    `wallet` simulates payment for a specialist that publishes no prices (no
+    ledger configured): the same quote, hold and capture events are emitted,
+    with the charge taken from the specialist's metered usage. A specialist
+    that does publish prices is always paid for real through `payer`.
     """
     display_name = event_agent_name or skill_id
     log = _LOGGER.bind(agent_url=agent_url, skill_id=skill_id)
@@ -166,6 +173,34 @@ async def _delegate(
             display_name,
             "it charges credits and this Concierge has no wallet configured",
             event_queue,
+        )
+
+    hold: SimulatedHold | None = None
+    if pricing is None and wallet is not None and wallet.prices(display_name, skill_id):
+        reserved = wallet.reserve(display_name, skill_id)
+        emit_agent_event(
+            event_queue,
+            kind="payment.quoted",
+            agent=display_name,
+            message=f"{display_name.title()} quoted {credits(reserved.quote_mc or 0)}",
+            data={"skill_id": skill_id, "ceiling_mc": reserved.quote_mc, "simulated": True},
+        )
+        if isinstance(reserved, Rejection):
+            log.info("delegation_not_paid", reason=str(reserved.reason), simulated=True)
+            return _not_called(display_name, reserved.message, event_queue, reserved)
+        hold = reserved
+        emit_agent_event(
+            event_queue,
+            kind="payment.reserved",
+            agent=display_name,
+            message=f"Held {credits(hold.amount_mc)} for {display_name.title()}",
+            data={
+                "reservation_id": hold.hold_id,
+                "amount_mc": hold.amount_mc,
+                "counter": hold.countered,
+                "trip_remaining_mc": wallet.remaining_mc,
+                "simulated": True,
+            },
         )
 
     authorization: Authorization | None = None
@@ -234,6 +269,11 @@ async def _delegate(
                     else None
                 ),
             )
+        except DelegationError:
+            if hold is not None and wallet is not None:
+                wallet.release(hold)
+                _emit_simulated_release(event_queue, display_name, hold, wallet)
+            raise
         finally:
             if authorization is not None and payer is not None:
                 settlement = await payer.settle(authorization)
@@ -245,6 +285,13 @@ async def _delegate(
         duration=result.duration_seconds,
         artifact_chars=len(result.combined_text),
     )
+    if hold is not None and wallet is not None:
+        if result.combined_text.strip():
+            charge = wallet.capture(hold, result.economy)
+            _emit_simulated_capture(event_queue, display_name, hold, charge, wallet)
+        else:
+            wallet.release(hold)
+            _emit_simulated_release(event_queue, display_name, hold, wallet)
     if not result.combined_text.strip():
         emit_agent_event(
             event_queue,
@@ -307,6 +354,21 @@ async def _submit_and_await(
         raise DelegationError(f"{card.name} did not respond within {timeout_seconds}s") from e
     except TaskFailedError as e:
         log.warning("delegation_remote_failed", state=e.state)
+        if e.state == TaskState.TASK_STATE_REJECTED:
+            # The specialist turned the task away (its rate limit). Retrying
+            # straight away would only be turned away again.
+            emit_agent_event(
+                event_queue,
+                kind="agent.status",
+                agent=display_name,
+                status="failed",
+                message=f"{display_name.title()} specialist is at its rate limit",
+                data={"state": e.state},
+            )
+            raise DelegationError(
+                f"{card.name} is rate limited and did not take the task. Do not retry "
+                "it for this trip; answer without it and say that section is unavailable."
+            ) from e
         emit_agent_event(
             event_queue,
             kind="agent.status",
@@ -416,6 +478,59 @@ def _emit_settlement(
     )
 
 
+def _emit_simulated_capture(
+    event_queue: AgentEventQueue | None,
+    display_name: str,
+    hold: SimulatedHold,
+    charge: SimulatedCharge,
+    wallet: SimulatedTripWallet,
+) -> None:
+    emit_agent_event(
+        event_queue,
+        kind="payment.captured",
+        agent=display_name,
+        message=(
+            f"Paid {display_name.title()} {credits(charge.charged_mc)}, "
+            f"{credits(charge.refunded_mc)} of the hold returned"
+        ),
+        data={
+            "reservation_id": hold.hold_id,
+            "charged_mc": charge.charged_mc,
+            "held_mc": charge.held_mc,
+            "base_mc": charge.base_mc,
+            "llm_mc": charge.llm_mc,
+            "api_mc": charge.api_mc,
+            "estimated": charge.estimated,
+            "usage": dict(charge.usage),
+            "state": ReservationState.CAPTURED.value,
+            "trip_remaining_mc": wallet.remaining_mc,
+            "simulated": True,
+        },
+    )
+
+
+def _emit_simulated_release(
+    event_queue: AgentEventQueue | None,
+    display_name: str,
+    hold: SimulatedHold,
+    wallet: SimulatedTripWallet,
+) -> None:
+    emit_agent_event(
+        event_queue,
+        kind="payment.released",
+        agent=display_name,
+        message=f"Hold for {display_name.title()} returned",
+        data={
+            "reservation_id": hold.hold_id,
+            "charged_mc": 0,
+            "held_mc": hold.amount_mc,
+            "state": ReservationState.RELEASED.value,
+            "trip_remaining_mc": wallet.remaining_mc,
+            "simulated": True,
+        },
+    )
+
+
 def _receipt(settlement: Settlement, payer: Payer) -> str:
     return (
         f"[charged {credits(settlement.charged_mc)} · "
@@ -433,6 +548,7 @@ def build_delegation_tools(
     timeout_seconds: float = DEFAULT_DELEGATION_TIMEOUT_SECONDS,
     event_queue: AgentEventQueue | None = None,
     payer: Payer | None = None,
+    wallet: SimulatedTripWallet | None = None,
 ) -> list[FunctionTool]:
     """Build the delegation tools as a closure over the given URLs/clients.
 
@@ -451,6 +567,9 @@ def build_delegation_tools(
         payer: Pays priced specialists from the Concierge's wallet for this
             trip. Without one, priced specialists are reported as not called;
             free specialists work either way.
+        wallet: Simulated trip budget for specialists that publish no prices.
+            Their metered usage is charged against it and reported through
+            the same payment events, without a ledger.
 
     Returns:
         A list of `FunctionTool`s ready to attach to the Concierge agent —
@@ -479,6 +598,7 @@ def build_delegation_tools(
             event_queue=event_queue,
             event_agent_name="travel",
             payer=payer,
+            wallet=wallet,
         )
 
     @function_tool(
@@ -503,6 +623,7 @@ def build_delegation_tools(
             event_queue=event_queue,
             event_agent_name="local",
             payer=payer,
+            wallet=wallet,
         )
 
     tools: list[FunctionTool] = [call_travel_agent, call_local_experience_agent]
@@ -532,6 +653,7 @@ def build_delegation_tools(
                 event_queue=event_queue,
                 event_agent_name="transit",
                 payer=payer,
+                wallet=wallet,
             )
 
         tools.append(call_transit_agent)

@@ -39,8 +39,22 @@ Guidelines:
     round away the numbers the traveler needs.
   * When no route exists for a mode (e.g. no transit coverage), say so plainly
     rather than inventing one.
-  * Origins and destinations are free text (e.g. "Lisbon Airport",
-    "Belem Tower"); pass them through as the user phrased them.
+  * Origins and destinations are free text. Name each place with its city so
+    it cannot be confused with a place elsewhere ("Tate Modern, London",
+    "Lisbon Airport", "Belem Tower, Lisbon").
+
+Route lookups are scarce: the provider allows few per day and each task has a
+small budget (every mode `compare_modes` checks counts as one lookup).
+  * Look up only the routes that matter most, usually the airport transfer
+    and two or three hops between the main places. Do not look up every pair.
+  * Use `get_route` with the traveler's preferred mode. Use `compare_modes`
+    only where the choice of mode is a real question, and pass `modes` so it
+    checks only the modes the traveler said they use.
+  * Never repeat a lookup that already returned an answer or an error.
+  * If a tool reports that the quota or the lookup budget is used up, stop
+    calling tools. Give the routes you already have and say plainly that the
+    remaining routes could not be looked up because of the provider quota.
+    That is different from "no route exists"; do not describe it that way.
 """.strip()
 
 
@@ -53,6 +67,7 @@ def build_transit_mcp_server(*, mcp_url: str | None = None) -> MCPServer:
     if mcp_url is not None:
         return MCPServerStreamableHttp(
             params={"url": mcp_url},
+            client_session_timeout_seconds=get_settings().mcp_tool_timeout_seconds,
             name=f"{TRANSIT_AGENT_NAME}-mcp",
         )
     return MCPServerStdio(
@@ -66,6 +81,7 @@ def build_transit_mcp_server(*, mcp_url: str | None = None) -> MCPServer:
         },
         name=f"{TRANSIT_AGENT_NAME}-mcp",
         cache_tools_list=True,
+        client_session_timeout_seconds=get_settings().mcp_tool_timeout_seconds,
     )
 
 

@@ -164,3 +164,43 @@ def test_shipped_sheets_quote_inside_their_bounds(sheet: PriceSheet) -> None:
         assert price.base_mc <= policy.quote(skill_id) <= price.max_mc
         # Every priced tool is one the sheet knows the cost of.
         assert skill_id in sheet.tool_call_mc
+
+
+# ---------- real prices ----------
+
+
+def test_a_credit_is_one_us_cent_and_rates_follow_list_prices() -> None:
+    from economy.pricing import ORCHESTRATOR_TOKEN_RATE, SPECIALIST_TOKEN_RATE, mc_to_usd, usd_to_mc
+
+    assert usd_to_mc(0.01) == 1_000  # one cent is one credit
+    assert mc_to_usd(27_400) == pytest.approx(0.274)
+    # $5 per million input tokens is 500 credits per million.
+    assert ORCHESTRATOR_TOKEN_RATE == TokenRate(500_000, 3_000_000)
+    assert SPECIALIST_TOKEN_RATE == TokenRate(75_000, 450_000)
+
+
+def test_a_typical_specialist_task_costs_a_few_cents() -> None:
+    policy = PricingPolicy(TRAVEL_PRICE_SHEET)
+    usage = RunUsage(
+        requests=3,
+        input_tokens=12_000,
+        output_tokens=1_000,
+        tool_calls={"search_flights": 1, "search_hotels": 1},
+    )
+    charge = policy.charge("search_flights", usage, ceiling_mc=policy.quote("search_flights"))
+    assert charge.llm_mc == 900 + 450  # 12k read at $0.75/M, 1k written at $4.50/M
+    assert charge.api_mc == 3_000  # two SerpApi searches at 1.5 cents
+    assert charge.charged_mc == 400 + 1_350 + 3_000
+
+
+def test_rate_card_lists_every_agent_in_dollars_and_credits() -> None:
+    from economy.simulation import rate_card
+
+    card = rate_card(orchestrator_model="big", specialist_model="small")
+    assert card["usd_per_credit"] == 0.01
+    assert set(card["agents"]) == {"concierge", "travel", "local", "transit"}
+    assert card["agents"]["concierge"]["input_usd_per_mtok"] == pytest.approx(5.0)
+    assert card["agents"]["concierge"]["model"] == "big"
+    travel = card["agents"]["travel"]
+    assert travel["model"] == "small" and travel["base_fee_mc"] == 400
+    assert travel["lookups_mc"] == {"search_flights": 1_500, "search_hotels": 1_500}

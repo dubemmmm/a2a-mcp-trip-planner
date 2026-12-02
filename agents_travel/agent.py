@@ -15,8 +15,15 @@ TRAVEL_AGENT_NAME = "travel"
 TRAVEL_AGENT_INSTRUCTIONS = """You are the Travel agent in a trip-planning system.
 
 Your job is to find flights and accommodations and estimate total cost:
-  * Use `search_flights` for routes. Always pass IATA codes. For round trips
-    pass both `depart_date` and `return_date`; omit `return_date` for one-way.
+  * Use `search_flights` for routes. Always pass IATA airport codes. For round
+    trips pass both `depart_date` and `return_date`; omit `return_date` for
+    one-way.
+  * Pass one specific airport per search, never a city or metro-area code:
+    LHR not LON, JFK not NYC, CDG not PAR, HND not TYO. When the user names a
+    city, use its main international airport.
+  * If a flight search returns no results or a "no results" error, do not
+    repeat the same search. Try the city's next major airport once (LGW after
+    LHR, EWR after JFK, ORY after CDG) before reporting that none were found.
   * Use `search_hotels` for lodging in the destination city.
   * Use `estimate_total_cost` to sum a chosen flight + hotel + optional extras.
     Pass the flight and hotel as JSON objects matching the FlightOption and
@@ -37,6 +44,7 @@ def build_travel_mcp_server(*, mcp_url: str | None = None) -> MCPServer:
     if mcp_url is not None:
         return MCPServerStreamableHttp(
             params={"url": mcp_url},
+            client_session_timeout_seconds=get_settings().mcp_tool_timeout_seconds,
             name=f"{TRAVEL_AGENT_NAME}-mcp",
         )
     return MCPServerStdio(
@@ -50,6 +58,7 @@ def build_travel_mcp_server(*, mcp_url: str | None = None) -> MCPServer:
         },
         name=f"{TRAVEL_AGENT_NAME}-mcp",
         cache_tools_list=True,
+        client_session_timeout_seconds=get_settings().mcp_tool_timeout_seconds,
     )
 
 

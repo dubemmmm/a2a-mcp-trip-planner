@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from typing import Any
-from unittest.mock import MagicMock
 
 import pytest
 from a2a.types import AgentCard, AgentSkill, SendMessageRequest, StreamResponse

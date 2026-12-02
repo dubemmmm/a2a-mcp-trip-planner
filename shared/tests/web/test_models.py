@@ -64,3 +64,12 @@ def test_rejects_matching_origin_and_destination() -> None:
 
     with pytest.raises(ValidationError, match="different"):
         WebTripRequest.model_validate(payload)
+
+
+def test_agent_prompt_states_todays_date_and_limits_route_lookups() -> None:
+    prompt = WebTripRequest.model_validate(_payload()).to_agent_prompt()
+
+    # Without today's date the Concierge cannot tell a near-term forecast
+    # from one that is implausibly far ahead.
+    assert f"Today's date: {date.today().isoformat()}" in prompt
+    assert "at most three hops" in prompt

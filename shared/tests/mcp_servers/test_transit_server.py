@@ -13,7 +13,6 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
-import pytest
 import pytest_asyncio
 import respx
 from mcp.shared.memory import create_connected_server_and_client_session

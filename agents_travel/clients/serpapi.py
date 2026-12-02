@@ -20,7 +20,10 @@ from pydantic import BaseModel, ConfigDict, Field
 _SEARCH_URL = "https://serpapi.com/search.json"
 _FLIGHTS_ENGINE = "google_flights"
 _HOTELS_ENGINE = "google_hotels"
-_DEFAULT_TIMEOUT = httpx.Timeout(15.0, connect=5.0)
+# Uncached Google Flights searches can take well over 10s. Stay below
+# Settings.mcp_tool_timeout_seconds so a slow search surfaces as a SerpAPIError
+# the agent can react to, not as a dropped MCP call.
+_DEFAULT_TIMEOUT = httpx.Timeout(25.0, connect=5.0)
 
 
 class SerpAPIError(RuntimeError):
@@ -29,6 +32,13 @@ class SerpAPIError(RuntimeError):
     def __init__(self, message: str, *, status_code: int | None = None) -> None:
         super().__init__(message)
         self.status_code = status_code
+
+
+class SearchBudgetExceeded(SerpAPIError):
+    """This client has made all the searches it was allowed to.
+
+    Every search spends a SerpApi credit, so one task gets a small budget.
+    """
 
 
 # ----------------------- flight response projections -----------------------
@@ -95,10 +105,16 @@ class SerpAPIClient:
         api_key: str | None,
         *,
         http_client: httpx.AsyncClient | None = None,
+        max_searches: int | None = None,
     ) -> None:
         if isinstance(api_key, str) and not api_key.strip():
             raise ValueError("api_key must be non-empty")
+        if max_searches is not None and max_searches < 1:
+            raise ValueError("max_searches must be >= 1")
         self._api_key = api_key
+        # Most searches this client may send over its lifetime; None = no cap.
+        self._max_searches = max_searches
+        self._searches_sent = 0
         self._owns_client = http_client is None
         self._http: httpx.AsyncClient = http_client or httpx.AsyncClient(
             timeout=_DEFAULT_TIMEOUT
@@ -126,6 +142,12 @@ class SerpAPIClient:
         """
         if not self._api_key:
             raise SerpAPIError("SERPAPI_API_KEY is not configured")
+        if self._max_searches is not None and self._searches_sent >= self._max_searches:
+            raise SearchBudgetExceeded(
+                f"search budget used up ({self._max_searches} searches for this task). "
+                "Do not search again; answer with the results you already have."
+            )
+        self._searches_sent += 1
         params["api_key"] = self._api_key
         try:
             response = await self._http.get(_SEARCH_URL, params=params)

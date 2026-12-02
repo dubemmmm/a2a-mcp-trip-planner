@@ -12,9 +12,7 @@ from a2a.types import (
     AgentSkill,
     Artifact,
     GetTaskRequest,
-    Message,
     Part,
-    Role,
     StreamResponse,
     Task,
     TaskArtifactUpdateEvent,
@@ -90,6 +88,37 @@ def _handle(events: list[StreamResponse]) -> TaskHandle:
         message_id="msg-1",
         events=_stream(events),
     )
+
+
+def _priced_artifact_update(task_id: str, text: str, economy: dict[str, Any]) -> StreamResponse:
+    event = _artifact_update(task_id, text)
+    event.artifact_update.artifact.metadata.update({"economy": economy})
+    return event
+
+
+class TestEconomyMetadata:
+    async def test_stream_result_carries_the_metered_charge(self) -> None:
+        economy = {"status": "metered", "charge": {"base_mc": 400, "llm_mc": 475, "api_mc": 400}}
+        handle = _handle(
+            [
+                _task_event("t1", TaskState.TASK_STATE_SUBMITTED),
+                _priced_artifact_update("t1", "Flights", economy),
+                _status_update("t1", TaskState.TASK_STATE_COMPLETED),
+            ]
+        )
+        result = await await_task(handle)
+        assert result.economy is not None
+        assert result.economy["status"] == "metered"
+        assert result.economy["charge"] == {"base_mc": 400, "llm_mc": 475, "api_mc": 400}
+
+    async def test_unpriced_artifact_has_no_economy(self) -> None:
+        handle = _handle(
+            [
+                _artifact_update("t1", "Flights"),
+                _status_update("t1", TaskState.TASK_STATE_COMPLETED),
+            ]
+        )
+        assert (await await_task(handle)).economy is None
 
 
 # ---------- stream mode happy path ----------

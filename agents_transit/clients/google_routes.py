@@ -40,6 +40,22 @@ class RoutesAPIError(RuntimeError):
         self.status_code = status_code
 
 
+class RoutesQuotaError(RoutesAPIError):
+    """Google refused the request because the project's quota is used up.
+
+    Retrying does not help until the quota window resets, so callers should
+    stop asking and report it instead of treating it as "no route".
+    """
+
+
+class RouteBudgetExceeded(RoutesAPIError):
+    """This client has made all the requests it was allowed to.
+
+    The budget exists to protect a small provider quota (the default Routes
+    quota is 100 requests per day) from one over-eager task.
+    """
+
+
 class RouteResult(BaseModel):
     """Lightly typed projection of a single route from the API response.
 
@@ -63,11 +79,23 @@ class GoogleRoutesClient:
         *,
         http_client: httpx.AsyncClient | None = None,
         field_mask: str = _DEFAULT_FIELD_MASK,
+        max_requests: int | None = None,
     ) -> None:
+        """
+        Args:
+            max_requests: Most requests this client may send to Google over
+                its lifetime; None for no limit. Repeated lookups are served
+                from memory and do not count.
+        """
         if api_key is not None and not api_key:
             raise ValueError("api_key must be non-empty")
+        if max_requests is not None and max_requests < 1:
+            raise ValueError("max_requests must be >= 1")
         self._api_key = api_key
         self._field_mask = field_mask
+        self._max_requests = max_requests
+        self._requests_sent = 0
+        self._cache: dict[tuple[str, str, str], tuple[RouteResult, ...]] = {}
         self._owns_client = http_client is None
         self._http: httpx.AsyncClient = http_client or httpx.AsyncClient(
             timeout=_DEFAULT_TIMEOUT
@@ -109,6 +137,8 @@ class GoogleRoutesClient:
 
         Raises:
             ValueError: On invalid inputs.
+            RouteBudgetExceeded: This client's request budget is used up.
+            RoutesQuotaError: Google's quota for the project is used up.
             RoutesAPIError: On missing key, HTTP error, or malformed response.
         """
         if not origin.strip():
@@ -125,6 +155,16 @@ class GoogleRoutesClient:
                 "Google Routes API key is not configured. "
                 "Set GOOGLE_ROUTES_API_KEY in your environment."
             )
+
+        cache_key = (origin.strip().casefold(), destination.strip().casefold(), travel_mode)
+        if cache_key in self._cache:
+            return self._cache[cache_key]
+        if self._max_requests is not None and self._requests_sent >= self._max_requests:
+            raise RouteBudgetExceeded(
+                f"route lookup budget used up ({self._max_requests} requests for this "
+                "task). Do not look up more routes; answer with the routes you have."
+            )
+        self._requests_sent += 1
 
         headers = {
             "Content-Type": "application/json",
@@ -148,6 +188,13 @@ class GoogleRoutesClient:
         except httpx.HTTPError as e:
             raise RoutesAPIError(f"network error talking to Google Routes: {e}") from e
 
+        if response.status_code == 429:
+            raise RoutesQuotaError(
+                "Google Routes quota is used up for now, so no routes can be looked "
+                "up until it resets. Do not retry; report that route data is "
+                "temporarily unavailable because of the provider quota.",
+                status_code=429,
+            )
         if response.status_code >= 400:
             raise RoutesAPIError(
                 f"Google Routes returned {response.status_code}: {response.text[:200]}",
@@ -171,4 +218,5 @@ class GoogleRoutesClient:
                 results.append(RouteResult.model_validate(raw))
             except Exception as e:  # pydantic ValidationError
                 raise RoutesAPIError(f"failed to parse route result: {e}") from e
-        return tuple(results)
+        self._cache[cache_key] = tuple(results)
+        return self._cache[cache_key]

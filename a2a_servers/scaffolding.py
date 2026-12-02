@@ -30,7 +30,9 @@ becomes the swap point for `DatabaseTaskStore`.
 from __future__ import annotations
 
 import contextlib
+import math
 from collections.abc import AsyncIterator, Iterable
+from dataclasses import dataclass
 from typing import Any
 
 import structlog
@@ -78,12 +80,35 @@ from shared.agent_runner import (
     AgentTaskTimeout,
     run_agent_task,
 )
+from shared.config import get_settings
+from shared.rate_limit import RateLimiter
 
 _LOGGER = structlog.get_logger(__name__)
 
 DEFAULT_PROTOCOL_VERSION = "0.4.0"
 DEFAULT_INPUT_MODES = ("text/plain",)
 DEFAULT_OUTPUT_MODES = ("text/plain",)
+
+
+@dataclass(frozen=True)
+class TaskLimits:
+    """What one agent server will accept, to conserve tokens and credits."""
+
+    # Admits tasks from all callers together; None for no rate limit.
+    rate_limiter: RateLimiter | None = None
+    # Model tokens one task may use before it is stopped; None for no cap.
+    max_tokens_per_task: int | None = None
+
+    @classmethod
+    def from_settings(cls) -> "TaskLimits":
+        settings = get_settings()
+        return cls(
+            rate_limiter=RateLimiter.from_limits(
+                per_minute=settings.agent_tasks_per_minute,
+                per_day=settings.agent_tasks_per_day,
+            ),
+            max_tokens_per_task=settings.agent_max_tokens_per_task or None,
+        )
 
 
 def build_agent_card(
@@ -142,8 +167,10 @@ class OpenAIAgentExecutor(AgentExecutor):
         max_turns: int = 10,
         pricing: PricingPolicy | None = None,
         payee: Payee | None = None,
+        limits: TaskLimits | None = None,
     ) -> None:
         self._agent = agent
+        self._limits = limits or TaskLimits()
         self._timeout_seconds = timeout_seconds
         self._max_turns = max_turns
         self._payee = payee
@@ -190,6 +217,24 @@ class OpenAIAgentExecutor(AgentExecutor):
             event_queue, task_id=task_id, context_id=context_id
         )
 
+        # Over the rate limit: turn the task away before it costs anything.
+        # Quote requests (answered above) are free and are not counted.
+        limiter = self._limits.rate_limiter
+        if limiter is not None:
+            decision = limiter.check()
+            if not decision.allowed:
+                wait = math.ceil(decision.retry_after_seconds)
+                _LOGGER.warning(
+                    "task_rate_limited", agent=self._agent.name, task_id=task_id, retry_after=wait
+                )
+                await updater.reject(
+                    message=_agent_text_message(
+                        f"rate limited: {self._agent.name} is at its task limit; "
+                        f"retry after {wait}s"
+                    )
+                )
+                return
+
         # Start work — streaming clients see this immediately.
         await updater.start_work()
 
@@ -228,6 +273,7 @@ class OpenAIAgentExecutor(AgentExecutor):
                         user_input,
                         timeout_seconds=self._timeout_seconds,
                         max_turns=self._max_turns,
+                        max_total_tokens=self._limits.max_tokens_per_task,
                     )
             except AgentTaskError as e:
                 if reservation is not None and self._payee is not None:
@@ -454,6 +500,7 @@ def build_a2a_app(
     max_turns: int = 10,
     pricing: PricingPolicy | None = None,
     payee: Payee | None = None,
+    limits: TaskLimits | None = None,
 ) -> Starlette:
     """Construct the Starlette app exposing `agent` over A2A.
 
@@ -468,6 +515,7 @@ def build_a2a_app(
         max_turns=max_turns,
         pricing=pricing,
         payee=payee,
+        limits=limits,
     )
     request_handler = DefaultRequestHandler(
         agent_executor=executor,
